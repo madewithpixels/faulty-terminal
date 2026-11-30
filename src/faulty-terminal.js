@@ -244,7 +244,7 @@ const DEFAULTS = {
 // Lift-resolve defaults (v1.13.4: Michael's tuned values; the heart forms mid-field
 // and glides to the HTML heart). Applied only when logoLift is set, over DEFAULTS.
 const LIFT_DEFAULTS = {
-  logoOrigin: 'target', logoCurveRamp: true,  // v1.13.6: forms at the heart ('centre' = mid-screen)
+  logoOrigin: 'centre', logoCurveRamp: true,  // v1.13.7: forms mid-screen ('target' = at the heart)
   logoFieldMs: 410, logoHoldMs: 0, logoPinMs: 1300, logoLiftHoldMs: 860, logoLiftMs: 920,
   logoStaggerMs: 10, logoRowStagger: 39, logoTravelMs: 350, logoDepth: 0.17, logoBloom: 1.5, logoQuiet: 0.46,
   degaussOffset: -1500, degaussMs: 3010, degaussAmp: 1.6, degaussDecay: 7.1, degaussPurity: 0.8,

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.7 — heart forms mid-screen by default again
+
+- The lift resolve's default is back to `logoOrigin: 'centre'`: the heart forms in the middle of the visible screen
+  (1.13.5's `visualViewport` centring) and glides to the HTML heart. `'target'` (form at the heart) is still available.
+
 ## 1.13.6 — heart forms at the heart by default
 
 - The lift resolve now forms the heart beside its final spot (`logoOrigin: 'target'`) by default.
