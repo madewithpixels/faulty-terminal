@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.14.0 — grade: invert-and-tune filter for light themes (branch `light-grade`)
+
+- New GRADE controls (debug panel + options): `gradeInvert`, `gradeKeepHue`, `gradeHue`, `gradeSat`, `gradeBright`,
+  `gradeContrast`, `gradeTone`, plus separate `bg*` and `glyph*` hue / saturation / lightness. A light theme is the dark
+  field inverted and tuned, not a second palette.
+- The grade runs in the copy pass after the phosphor. The shader marks how far each pixel is from the plain background
+  (alpha of the offscreen frame), which is how `bg*` and `glyph*` are told apart.
+- Neutral values = off: no extra pass, output identical to 1.13.7. With the grade on and phosphor off the frame goes
+  through one offscreen pass.
+- The colour painted behind the canvas (and the static software-GL fallback) follows the grade.
+- Not changed: shader palette, `bgColor` / `tint`, TUNING defaults.
+
 ## 1.13.7 — heart forms mid-screen by default again
 
 - The lift resolve's default is back to `logoOrigin: 'centre'`: the heart forms in the middle of the visible screen

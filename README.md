@@ -416,6 +416,24 @@ colour and offset, so the field shimmers between all three at once.
 | `noiseDetail` | `0.35` | Fine noise detail |
 | `phosphor` | `560` | Phosphor persistence (ms), `phosphorOn` toggles |
 
+### Grade (light themes)
+
+An invert-and-tune filter over the finished picture. At the neutral values below the grade is off and nothing changes (no extra pass). It runs after the phosphor, so trails persist in the dark picture and are inverted with everything else; the vignette inverts too (edges lighten).
+
+| Key | Neutral | Description |
+|---|---|---|
+| `gradeInvert` | `0` | 0 = as is, 1 = fully inverted. The dark slate becomes a warm light pink |
+| `gradeKeepHue` | `0` | An RGB invert flips every hue to its opposite. 1 rotates them back, so only lightness is inverted. Acts while `gradeInvert` is up |
+| `gradeHue` | `0` | Hue rotation (degrees), after the invert |
+| `gradeSat` | `1` | Saturation (0 = greyscale) |
+| `gradeBright` | `1` | Lightness multiplier |
+| `gradeContrast` | `1` | Contrast round mid grey |
+| `gradeTone` | `1` | Midtone curve: above 1 lifts the mids, below 1 deepens them |
+| `bgHue` / `bgSat` / `bgBright` | `0` / `1` / `1` | The same three, for the background between the glyphs only |
+| `glyphHue` / `glyphSat` / `glyphBright` | `0` / `1` / `1` | The same three, for the lit glyphs only (tint, brand colours, MWP letters, heart). Not `brightness`, which sets how strongly they light |
+
+All are live in the debug panel (GRADE, GRADE BG, GRADE GLYPHS) and settable per element (`data-ft-grade-invert="1"`) or at runtime: `FaultyTerminal.instances[0].setParam('gradeInvert', 1)`. The colour painted behind the canvas follows the grade.
+
 ---
 
 ## Structural defaults

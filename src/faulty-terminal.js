@@ -97,6 +97,22 @@ const TUNING = {
   chromaticAberration: 0.00,
   dither: 1.20,
   overscanMargin: 0.020,
+  // grade (v1.14.0): an invert-and-tune filter over the finished picture, for
+  // light themes. Every value at its neutral = off, and the picture is exactly
+  // what it was. bg* / glyph* tune the background and the lit glyphs separately.
+  gradeInvert: 0.00,
+  gradeKeepHue: 0.00,
+  gradeHue: 0,
+  gradeSat: 1.00,
+  gradeBright: 1.00,
+  gradeContrast: 1.00,
+  gradeTone: 1.00,
+  bgHue: 0,
+  bgSat: 1.00,
+  bgBright: 1.00,
+  glyphHue: 0,
+  glyphSat: 1.00,
+  glyphBright: 1.00,
 };
 // The pulse peak from the first lift-resolve session (24 Nov 2026). Not on by
 // default: the panel's "load preset" puts it in pulsePeak to tune from.
@@ -327,6 +343,19 @@ const SLIDERS = [
   ['chromaticAberration', 'uChromaticAberration', 'chroma split', 0.0, 4.0, 0.05, 'FIELD FX'],
   ['dither', 'uDither', 'dither', 0.0, 4.0, 0.1, 'FIELD FX'],
   ['overscanMargin', null, 'overscan margin', 0.0, 0.3, 0.005, 'FIELD FX'],
+  ['gradeInvert', 'uGradeInvert', 'invert', 0.0, 1.0, 0.01, 'GRADE'],
+  ['gradeKeepHue', 'uGradeKeepHue', 'keep hues', 0.0, 1.0, 0.01, 'GRADE'],
+  ['gradeHue', 'uGradeHue', 'hue (deg)', -180, 180, 1, 'GRADE'],
+  ['gradeSat', 'uGradeSat', 'saturation', 0.0, 2.0, 0.01, 'GRADE'],
+  ['gradeBright', 'uGradeBright', 'lightness', 0.0, 2.0, 0.01, 'GRADE'],
+  ['gradeContrast', 'uGradeContrast', 'contrast', 0.0, 2.0, 0.01, 'GRADE'],
+  ['gradeTone', 'uGradeTone', 'tone (midtones)', 0.3, 3.0, 0.01, 'GRADE'],
+  ['bgHue', 'uBgHue', 'bg hue (deg)', -180, 180, 1, 'GRADE BG'],
+  ['bgSat', 'uBgSat', 'bg saturation', 0.0, 2.0, 0.01, 'GRADE BG'],
+  ['bgBright', 'uBgBright', 'bg lightness', 0.0, 2.0, 0.01, 'GRADE BG'],
+  ['glyphHue', 'uGlyphHue', 'glyph hue (deg)', -180, 180, 1, 'GRADE GLYPHS'],
+  ['glyphSat', 'uGlyphSat', 'glyph saturation', 0.0, 2.0, 0.01, 'GRADE GLYPHS'],
+  ['glyphBright', 'uGlyphBright', 'glyph lightness', 0.0, 2.0, 0.01, 'GRADE GLYPHS'],
 ];
 const SELECT_OPTIONS = {
   blendMode: ['screen','add','overlay','soft'],
@@ -356,6 +385,7 @@ uniform float uDither;
 uniform float uCurvature;
 uniform vec3 uTint;
 uniform vec3 uBgColor;
+uniform float uMaskOut;
 uniform vec2 uMouse;
 uniform float uMouseStrength;
 uniform float uUseMouse;
@@ -1008,7 +1038,6 @@ function spliceShader(src, anchor, replacement){
 }
 // f: { grid, gate, logo } — which features this instance compiles in.
 function buildFragmentShader(f){
-  if(!f.grid && !f.gate && !f.logo && !f.lift && !f.overscan) return fragmentShader;
   let s = fragmentShader;
   const decl = [];
   if(f.grid) decl.push('uniform vec2  uGridShift;');
@@ -1046,12 +1075,97 @@ function buildFragmentShader(f){
     s = spliceShader(s, 'if(uVignette > 0.001){\nvec2 vq',
       'if(uLiftOn > 0.5) col = liftPass(' + (f.grid ? 'p + uGridShift' : 'p') + ', col);\ncol = degaussPurity(vUv, col);\nif(uVignette > 0.001){\nvec2 vq');
   }
+  // v1.14.0 grade: how far this pixel is from the plain background, measured
+  // after the logo and lift passes and before the vignette. When the picture
+  // is graded afterwards (uMaskOut 1) it goes out in the alpha channel, so the
+  // grade can treat background and lit glyphs differently. It is 1.0 otherwise.
+  s = spliceShader(s, 'if(uVignette > 0.001){\nvec2 vq',
+    'float gMask = smoothstep(0.015, 0.2, length(col - uBgColor));\nif(uVignette > 0.001){\nvec2 vq');
+  s = spliceShader(s, 'gl_FragColor = vec4(col, 1.0);\n}', 'gl_FragColor = vec4(col, mix(1.0, gMask, uMaskOut));\n}');
   if(f.overscan){
     // vignette on the visible area, not the oversized canvas
     s = spliceShader(s, 'vec2 vq = vUv - 0.5;', 'vec2 vq = (vUv - 0.5) * uOverscan;');
   }
   return s;
 }
+// ---------------------------------------------------------------------------
+// v1.14.0 grade: an invert-and-tune filter over the finished picture, so a
+// light theme is the dark field turned inside out and then tuned, not a second
+// palette. It runs on the phosphor-composited frame (in the copy pass), so the
+// trails persist in the dark picture and are inverted with everything else.
+// Order: invert -> hue -> saturation -> lightness -> contrast -> tone. bg* and
+// glyph* are blended by the glyph mask (alpha of the offscreen frame).
+// gradeKeepHue turns the RGB invert (which also flips every hue to its
+// opposite) into a lightness-only invert: the hue is rotated back by 180deg.
+// ---------------------------------------------------------------------------
+const GRADE_UNIFORMS = {
+  gradeInvert: 'uGradeInvert', gradeKeepHue: 'uGradeKeepHue', gradeHue: 'uGradeHue', gradeSat: 'uGradeSat',
+  gradeBright: 'uGradeBright', gradeContrast: 'uGradeContrast', gradeTone: 'uGradeTone',
+  bgHue: 'uBgHue', bgSat: 'uBgSat', bgBright: 'uBgBright',
+  glyphHue: 'uGlyphHue', glyphSat: 'uGlyphSat', glyphBright: 'uGlyphBright',
+};
+// The value at which a grade key does nothing.
+const GRADE_NEUTRAL = {
+  gradeInvert: 0, gradeKeepHue: 0, gradeHue: 0, gradeSat: 1, gradeBright: 1, gradeContrast: 1, gradeTone: 1,
+  bgHue: 0, bgSat: 1, bgBright: 1, glyphHue: 0, glyphSat: 1, glyphBright: 1,
+};
+// keepHue alone changes nothing: it only steers invert.
+function gradeIsOn(get){
+  return Object.keys(GRADE_NEUTRAL).some(k => {
+    if(k === 'gradeKeepHue') return false;
+    const v = Number(get(k));
+    return isFinite(v) && Math.abs(v - GRADE_NEUTRAL[k]) > 0.0005;
+  });
+}
+// The grade in JS (same maths as GRADE_FRAG): c = [r,g,b] 0..1, m = glyph mask 0..1.
+// Used for the colour painted behind the canvas, so it matches the graded field.
+function gradeRgb(c, m, get){
+  const g = k => { const v = Number(get(k)); return isFinite(v) ? v : GRADE_NEUTRAL[k]; };
+  const inv = g('gradeInvert');
+  let r = c[0] + (1 - 2 * c[0]) * inv, gg = c[1] + (1 - 2 * c[1]) * inv, b = c[2] + (1 - 2 * c[2]) * inv;
+  const a = (g('gradeHue') + 180 * inv * g('gradeKeepHue') + g('bgHue') + (g('glyphHue') - g('bgHue')) * m) * Math.PI / 180;
+  const cs = Math.cos(a), sn = Math.sin(a), K = 0.57735027;
+  const dk = K * (r + gg + b) * K * (1 - cs);
+  const rr = r * cs + (K * gg - K * b) * sn + dk, g2 = gg * cs + (K * b - K * r) * sn + dk, bb = b * cs + (K * r - K * gg) * sn + dk;
+  r = rr; gg = g2; b = bb;
+  const sat = g('gradeSat') * (g('bgSat') + (g('glyphSat') - g('bgSat')) * m);
+  const l = 0.2126 * r + 0.7152 * gg + 0.0722 * b;
+  const br = g('gradeBright') * (g('bgBright') + (g('glyphBright') - g('bgBright')) * m), ct = g('gradeContrast'), tn = Math.max(g('gradeTone'), 0.01);
+  const out = [r, gg, b].map(v => {
+    v = (l + (v - l) * sat) * br;
+    v = (v - 0.5) * ct + 0.5;
+    return Math.pow(Math.min(1, Math.max(0, v)), 1 / tn);
+  });
+  return out;
+}
+const GRADE_FRAG = `
+precision mediump float;
+varying vec2 vUv;
+uniform sampler2D tM;
+uniform float uGradeOn;
+uniform float uGradeInvert, uGradeKeepHue, uGradeHue, uGradeSat, uGradeBright, uGradeContrast, uGradeTone;
+uniform float uBgHue, uBgSat, uBgBright, uGlyphHue, uGlyphSat, uGlyphBright;
+vec3 hueRot(vec3 c, float a){
+float cs = cos(a), sn = sin(a);
+vec3 k = vec3(0.57735027);
+return c * cs + cross(k, c) * sn + k * dot(k, c) * (1.0 - cs);
+}
+void main(){
+vec4 t = texture2D(tM, vUv);
+vec3 c = t.rgb;
+if(uGradeOn > 0.5){
+float m = t.a;
+c = mix(c, 1.0 - c, uGradeInvert);
+float a = (uGradeHue + 180.0 * uGradeInvert * uGradeKeepHue + mix(uBgHue, uGlyphHue, m)) * 0.01745329;
+c = hueRot(c, a);
+float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+c = mix(vec3(l), c, uGradeSat * mix(uBgSat, uGlyphSat, m));
+c *= uGradeBright * mix(uBgBright, uGlyphBright, m);
+c = (c - 0.5) * uGradeContrast + 0.5;
+c = pow(clamp(c, 0.0, 1.0), vec3(1.0 / max(uGradeTone, 0.01)));
+}
+gl_FragColor = vec4(c, 1.0);
+}`;
 // Barrel mapping shared with the shader: screen uv -> sampled uv.
 function barrelUv(u, v, k){
   const cx = u * 2 - 1, cy = v * 2 - 1, r2 = cx * cx + cy * cy;
@@ -1112,7 +1226,7 @@ function softwareRendererName(gl){
 }
 let staticNoticeShown = false;
 // A static instance keeps the public instance shape; every method is a no-op.
-function createStaticInstance(ctn, opts, reason, bg){
+function createStaticInstance(ctn, opts, reason, bg, repaint){
   ctn.classList.add('ft-static');
   if(!staticNoticeShown){
     staticNoticeShown = true;
@@ -1121,7 +1235,7 @@ function createStaticInstance(ctn, opts, reason, bg){
   }
   const api = {
     ctn, opts, static: true, hasRipple: false,
-    setParam(key, val){ opts[key] = val; },
+    setParam(key, val){ opts[key] = val; if(GRADE_UNIFORMS[key] && repaint) repaint(); },
     getParam(key){ return opts[key]; },
     retrigger(){},
     ready: null,
@@ -1162,11 +1276,19 @@ function createInstance(ctn, opts){
   const rippleC1 = cssColor('--coral','#F28745');
   const rippleC2 = cssColor('--teal','#3DC096');
   const bg = hexToRgb(bgHex, '#2b464e');
+  // v1.14.0: the colour behind the canvas follows the grade (the shader works
+  // in the dark picture and grades it last).
+  const gradeGet = k => opts[k];
+  let gradeOn = gradeIsOn(gradeGet);
+  const bgShown = () => gradeOn ? gradeRgb(bg, 0, gradeGet) : bg;
+  let ownBg = false;
   function paintBg(){
     if(opts.paintBackground===false) return;
     const cur=getComputedStyle(ctn).backgroundColor;
-    if(!cur || cur==='transparent' || /^rgba\(.*,\s*0\)$/.test(cur))
-      ctn.style.backgroundColor=`rgb(${bg.map(c=>Math.round(c*255)).join(',')})`;
+    if(ownBg || !cur || cur==='transparent' || /^rgba\(.*,\s*0\)$/.test(cur)){
+      ownBg=true;
+      ctn.style.backgroundColor=`rgb(${bgShown().map(c=>Math.round(c*255)).join(',')})`;
+    }
   }
   let renderer, gl;
   if(opts.softwareFallback!==false){
@@ -1176,13 +1298,13 @@ function createInstance(ctn, opts){
     if(soft){
       try{ const lose = gl && gl.getExtension('WEBGL_lose_context'); if(lose) lose.loseContext(); }catch(e){}
       paintBg();
-      return createStaticInstance(ctn, opts, soft, bg);
+      return createStaticInstance(ctn, opts, soft, bg, paintBg);
     }
   } else {
     renderer = new Renderer({ dpr: opts.dpr });
     gl = renderer.gl;
   }
-  gl.clearColor(bg[0],bg[1],bg[2],1);
+  { const b0=bgShown(); gl.clearColor(b0[0],b0[1],b0[2],1); }
   paintBg();
   // Resolves (and fires faulty-terminal:ready on the container) once the first
   // frame has been drawn — hook GSAP or page reveals onto this.
@@ -1284,6 +1406,9 @@ function createInstance(ctn, opts){
       uCurvature:{value:opts.curvature},
       uTint:{value:new Color(tint[0],tint[1],tint[2])},
       uBgColor:{value:new Color(bg[0],bg[1],bg[2])},
+      uMaskOut:{value:0},
+      uGradeOn:{value:gradeOn?1:0},
+      ...Object.fromEntries(Object.entries(GRADE_UNIFORMS).map(([k,u])=>[u,{value:opts[k]??GRADE_NEUTRAL[k]}])),
       uMouse:{value:new Float32Array([0.5,0.5])},
       uMouseStrength:{value:opts.mouseStrength},
       uUseMouse:{value:opts.mouseReact?1:0},
@@ -1378,11 +1503,14 @@ function createInstance(ctn, opts){
   }
   function ensurePhosphor(){
     if(fbProg) return;
-    fbProg=new Program(gl,{vertex:vertexShader,fragment:'precision mediump float;varying vec2 vUv;uniform sampler2D tS;uniform sampler2D tP;uniform float uDk;void main(){gl_FragColor=vec4(max(texture2D(tS,vUv).rgb,texture2D(tP,vUv).rgb*uDk),1.0);}',
+    fbProg=new Program(gl,{vertex:vertexShader,fragment:'precision mediump float;varying vec2 vUv;uniform sampler2D tS;uniform sampler2D tP;uniform float uDk;void main(){vec4 s=texture2D(tS,vUv);vec4 p=texture2D(tP,vUv);gl_FragColor=vec4(max(s.rgb,p.rgb*uDk),max(s.a,p.a*uDk));}',
       uniforms:{tS:{value:null},tP:{value:null},uDk:{value:0}}});
     fbMesh=new Mesh(gl,{geometry,program:fbProg});
-    cpProg=new Program(gl,{vertex:vertexShader,fragment:'precision mediump float;varying vec2 vUv;uniform sampler2D tM;void main(){gl_FragColor=texture2D(tM,vUv);}',
-      uniforms:{tM:{value:null}}});
+    // The copy pass is also where the grade runs. Its grade uniforms are the
+    // main program's own objects, so setParam reaches both.
+    cpProg=new Program(gl,{vertex:vertexShader,fragment:GRADE_FRAG,
+      uniforms:{tM:{value:null},uGradeOn:program.uniforms.uGradeOn,
+        ...Object.fromEntries(Object.values(GRADE_UNIFORMS).map(u=>[u,program.uniforms[u]]))}});
     cpMesh=new Mesh(gl,{geometry,program:cpProg});
     makeRTs();
   }
@@ -2416,7 +2544,14 @@ function createInstance(ctn, opts){
         : (bloom!==1 ? `scale(${bloom.toFixed(4)})` : '');
       if(tf!==lastTf){ lastTf=tf; gl.canvas.style.transform=tf; }
     }
-    if(phosphorOnRef && phosphorRef>0.5){
+    // The grade (and the phosphor) need the finished frame in a texture.
+    program.uniforms.uMaskOut.value = gradeOn ? 1 : 0;
+    if(!(phosphorOnRef && phosphorRef>0.5) && gradeOn){
+      ensurePhosphor();
+      renderer.render({scene:mesh,target:rtScene});
+      cpProg.uniforms.tM.value=rtScene.texture;
+      renderer.render({scene:cpMesh});
+    } else if(phosphorOnRef && phosphorRef>0.5){
       ensurePhosphor();
       renderer.render({scene:mesh,target:rtScene});
       fbProg.uniforms.tS.value=rtScene.texture;
@@ -2427,6 +2562,7 @@ function createInstance(ctn, opts){
       renderer.render({scene:cpMesh});
       const sw=rtA; rtA=rtB; rtB=sw;
     } else {
+      program.uniforms.uMaskOut.value=0;
       renderer.render({scene:mesh});
     }
     prevT=t;
@@ -2475,6 +2611,12 @@ function createInstance(ctn, opts){
       applyGrid(Math.max(1,ctn.offsetWidth), Math.max(1,ctn.offsetHeight));
       if(gridOn) relayout();
       if(liftOn && LIFT.S){ liftLayout(); if(!LIFT.playing) liftRender(); }
+    }
+    if(GRADE_UNIFORMS[key]){
+      gradeOn=gradeIsOn(gradeGet);
+      program.uniforms.uGradeOn.value=gradeOn?1:0;
+      const b0=bgShown(); gl.clearColor(b0[0],b0[1],b0[2],1);
+      paintBg();
     }
     if(key==='rippleDuration') rippleDurationRef=val;
     if(key==='rippleFadeOut') rippleFadeOutRef=val;
@@ -2630,6 +2772,19 @@ const HELP = {
   phosphor: 'How long that afterglow lasts.',
   chromaticAberration: 'Splits red and blue slightly apart, like misconverged CRT guns. Costs two extra field samples.',
   dither: 'Fine grain to break up banding in gradients.',
+  gradeInvert: 'Turns the finished picture inside out, as a light theme: 0 = as is, 1 = fully inverted. The vignette inverts with it (edges lighten).',
+  gradeKeepHue: 'An RGB invert also flips every hue to its opposite. This rotates the hues back, so only the lightness is inverted: raspberry stays raspberry. Acts only while invert is up.',
+  gradeHue: 'Rotates every colour round the hue wheel, after the invert.',
+  gradeSat: 'Colour saturation of the whole picture. 1 = unchanged, 0 = greyscale.',
+  gradeBright: 'Lightness of the whole picture (a multiplier). 1 = unchanged.',
+  gradeContrast: 'Contrast of the whole picture round mid grey. 1 = unchanged.',
+  gradeTone: 'Midtone curve: above 1 lifts the mid tones, below 1 deepens them, leaving black and white where they are.',
+  bgHue: 'Hue rotation for the background only (the space between the glyphs).',
+  bgSat: 'Saturation of the background only.',
+  bgBright: 'Lightness of the background only.',
+  glyphHue: 'Hue rotation for the lit glyphs only: the field tint, brand colours, MWP letters and the heart.',
+  glyphSat: 'Saturation of the lit glyphs only.',
+  glyphBright: 'Lightness of the lit glyphs only. Different from brightness above, which sets how strongly the glyphs light.',
   overscanMargin: 'Extra canvas beyond what the tilt needs (only with overscan on).',
   // lift resolve
   logoOrigin: 'Where the heart forms: the middle of the visible screen (then glides to the HTML heart) or at the heart (beside its final spot).',
