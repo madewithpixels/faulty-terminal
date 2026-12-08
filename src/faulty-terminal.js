@@ -261,10 +261,10 @@ const DEFAULTS = {
 // and glides to the HTML heart). Applied only when logoLift is set, over DEFAULTS.
 const LIFT_DEFAULTS = {
   logoOrigin: 'centre', logoCurveRamp: true,  // v1.13.7: forms mid-screen ('target' = at the heart)
-  logoFieldMs: 410, logoHoldMs: 0, logoPinMs: 1300, logoLiftHoldMs: 860, logoLiftMs: 920,
-  logoStaggerMs: 10, logoRowStagger: 39, logoTravelMs: 350, logoDepth: 0.17, logoBloom: 1.5, logoQuiet: 0.46,
-  degaussOffset: -1500, degaussMs: 3010, degaussAmp: 1.6, degaussDecay: 7.1, degaussPurity: 0.8,
-  logoRippleAt: -540, logoCurveFrom: 0, logoCurveOffset: -150, logoCurveMs: 1680 };
+  logoFieldMs: 410, logoHoldMs: 0, logoPinMs: 1870, logoLiftHoldMs: 860, logoLiftMs: 920,
+  logoStaggerMs: 10, logoRowStagger: 39, logoTravelMs: 190, logoDepth: 0.29, logoBloom: 1.5, logoQuiet: 0.46,
+  degaussOffset: -1500, degaussMs: 1980, degaussAmp: 0.75, degaussDecay: 2.35, degaussPurity: 1,
+  logoRippleAt: -430, logoCurveFrom: 0, logoCurveOffset: -150, logoCurveMs: 1680 };
 const SLIDERS = [
   ['rippleDuration', null, 'duration (ms)', 300, 5000, 50, 'RIPPLE'],
   ['rippleColorFalloff', 'uRippleColorFalloff', 'trail curve', 0.1, 6.0, 0.1, 'RIPPLE'],

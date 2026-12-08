@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.1 — retuned lift-resolve defaults
+
+- `LIFT_DEFAULTS`: `logoPinMs` 1300 → 1870, `logoTravelMs` 350 → 190, `logoDepth` 0.17 → 0.29,
+  `degaussMs` 3010 → 1980, `degaussAmp` 1.6 → 0.75, `degaussDecay` 7.1 → 2.35, `degaussPurity` 0.8 → 1,
+  `logoRippleAt` -540 → -430.
+- TUNING defaults unchanged.
+
 ## 1.14.0 — grade: invert-and-tune filter for light themes (branch `light-grade`)
 
 - New GRADE controls (debug panel + options): `gradeInvert`, `gradeKeepHue`, `gradeHue`, `gradeSat`, `gradeBright`,
