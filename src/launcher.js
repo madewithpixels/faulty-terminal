@@ -30,7 +30,10 @@
     return loading;
   }
 
-  const pages = (method) => ((window.FaultyTerminal && window.FaultyTerminal.instances) || []).forEach((i) => i[method] && i[method]());
+  const live = () => (window.FaultyTerminal && window.FaultyTerminal.instances) || [];
+  const pages = (method) => live().forEach((i) => i[method] && i[method]());
+  // knocked-out headings (the big 'Thanks') drop out of the field before the dive, and back in after
+  const masks = (to, ms) => Promise.all(live().map((i) => (i.fadeMask ? i.fadeMask(ms, to) : null)));
 
   function play(options) {
     if (open) return Promise.resolve();
@@ -48,18 +51,25 @@
     try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) { audioContext = new AC(); audioContext.resume(); } } catch (_) { /* no sound */ }
     if (window.matchMedia && matchMedia('(pointer: coarse)').matches && host.requestFullscreen) host.requestFullscreen().catch(() => {});
 
-    const closed = () => { open = false; pages('resume'); window.dispatchEvent(new CustomEvent('faulty-terminal:game-closed')); };
-    return fetchGame().then(() => {
+    const closed = () => {
+      open = false; pages('resume');
+      setTimeout(() => masks(1, 900), 450);
+      window.dispatchEvent(new CustomEvent('faulty-terminal:game-closed'));
+    };
+    const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const cfg = window.FaultyTerminalConfig || {};
+    return Promise.all([fetchGame(), masks(0, calm ? 1 : 650)]).then(() => {
       clearTimeout(wait);
       host.textContent = '';
       pages('suspend');
-      return window.FaultyTerminalGame.open(Object.assign({ host, audioContext, onClose: closed, origin }, options));
+      return window.FaultyTerminalGame.open(Object.assign({ host, audioContext, onClose: closed, origin, allowSoftware: !!cfg.gameAllowSoftware }, options));
     }).catch((e) => {
       clearTimeout(wait);
       console.error('[faulty-terminal]', e);
       host.style.background = '#101a1d';
       host.style.alignItems = 'center';
       host.textContent = 'The game did not load. Tap to go back.';
+      masks(1, 1);
       host.addEventListener('click', () => {
         host.remove(); open = false;
         if (audioContext) audioContext.close().catch(() => {});

@@ -6,7 +6,7 @@
 .ftg-root.ftg-out .ftg-field, .ftg-root.ftg-out .ftg-ship, .ftg-root.ftg-out .ftg-bar { opacity: 0; transition: opacity .25s ease; }
 .ftg-root .ftg-ship { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; display: grid; gap: 1px;
   grid-template-columns: repeat(9, var(--px, 4px)); grid-template-rows: repeat(7, var(--px, 4px)); will-change: transform;
-  filter: drop-shadow(0 0 calc(var(--px, 4px) * 1.5) rgba(232, 79, 92, .55)); }
+  filter: drop-shadow(0 0 1px #0b1a1e) drop-shadow(0 calc(var(--px, 4px) * .8) calc(var(--px, 4px) * .9) rgba(6, 16, 20, .9)); }
 .ftg-root .ftg-ship i { display: block; width: var(--px, 4px); height: var(--px, 4px); border-radius: 1px; }
 .ftg-root .ftg-ship .ftg-r { background: var(--raspberry, #E84F5C); }
 .ftg-root .ftg-ship .ftg-c { background: var(--coral, #F28745); }

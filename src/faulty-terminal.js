@@ -1348,6 +1348,7 @@ function createInstance(ctn, opts){
   const geometry = new Triangle(gl);
   const tint = hexToRgb(opts.tint, '#366777');
   const mouse = {x:0.5,y:0.5};
+  let pointerOwned=false;   // pointer(): something other than the mouse drives the cursor effect
   const smoothMouse = {x:0.5,y:0.5};
   const timeOffset = Math.random()*100;
   let loadStart=0, rafId=0, running=false, onScreen=true;
@@ -1737,8 +1738,16 @@ function createInstance(ctn, opts){
     maskEl.style.color=on?'transparent':'';
     maskEl.style.webkitTextFillColor=on?'transparent':'';
   }
+  let maskFade=null;
   function maskStep(t){
     const u=program.uniforms.uMaskIn;
+    if(maskFade){            // fadeMask(): cells drop out (or lock back in) one by one
+      if(maskFade.t0<0) maskFade.t0=t;
+      const k=clamp((t-maskFade.t0)/maskFade.ms,0,1);
+      u.value=maskFade.from+(maskFade.to-maskFade.from)*k;
+      if(k>=1){ const f=maskFade; maskFade=null; f.done(); }
+      return;
+    }
     if(u.value>=1) return;
     if(maskStart<0) maskStart=t;
     u.value=clamp((t-maskStart-(Number(opts.maskDelayMs)||0))/Math.max(1,Number(opts.maskInMs)), 0, 1);
@@ -1804,6 +1813,7 @@ function createInstance(ctn, opts){
   resize();
   if(opts.mouseReact){
     document.addEventListener('mousemove',e=>{
+      if(pointerOwned) return;
       const r=ctn.getBoundingClientRect();
       mouse.x=(e.clientX-r.left)/r.width;
       mouse.y=1-(e.clientY-r.top)/r.height;
@@ -2799,6 +2809,17 @@ function createInstance(ctn, opts){
     relayout, setFieldProgress, setLogoProgress, setDegaussProgress, setLogoVisible, resolveLogo,
     holdFullScale, reducedMotion, logoTimeline, liftTimeline,
     suspend(){ suspended=true; stop(); }, resume(){ if(suspended){ suspended=false; start(); } },
+    /** Drive the cursor effect from code (container px); the mouse is ignored from then on. */
+    pointer(x,y){ pointerOwned=true; mouse.x=x/(ctn.clientWidth||1); mouse.y=1-y/(ctn.clientHeight||1); },
+    /** Animate the text mask's lock-in to "to" (0 = gone) over ms; resolves when done. */
+    fadeMask(ms,to=0){
+      if(!maskOn) return Promise.resolve();
+      if(maskFade) maskFade.done();
+      return new Promise(done=>{
+        maskFade={from:program.uniforms.uMaskIn.value,to,ms:Math.max(1,ms),t0:-1,done};
+        if(!running) start();
+      });
+    },
     // container px (y down) <-> cell units (y up, continuous), on the glass as it is now
     cellGrid(){ return gridCells(); },
     toCell(x,y){
@@ -3935,7 +3956,8 @@ function mount(ctn, options){
   if(o.logoLift) Object.assign(o, LIFT_DEFAULTS, options.lift || null);
   return createInstance(ctn, o);
 }
-const API = { version: VERSION, init, retrigger, mount, instances, defaults: DEFAULTS, tuning: TUNING };
+const HEART_MASKS = [[6,192],[95,496],[95,500],[95,500],[30,244],[24,56],[0,32]];   // = LIFT_MASKS
+const API = { version: VERSION, init, retrigger, mount, instances, heartMasks: HEART_MASKS, defaults: DEFAULTS, tuning: TUNING };
 if(typeof window !== 'undefined'){
   window.FaultyTerminal = Object.assign(window.FaultyTerminal || {}, API);
 }

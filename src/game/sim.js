@@ -31,7 +31,7 @@ export function createGame(w, h, random = Math.random) {
     w, h, random,
     time: 0, score: 0, lives: 3, bombs: 3, kills: 0, mult: 1, over: false,
     nextLife: 50000, nextBomb: 40000,
-    player: { x: w / 2, y: h / 2, vx: 0, vy: 0, r: 3, inv: 2, dead: 0, aimX: 0, aimY: -1 },
+    player: { x: w / 2, y: h / 2, vx: 0, vy: 0, r: 3, inv: 2, dead: 0, aimX: 0, aimY: 1, angle: Math.PI / 2 },
     shots: [], enemies: [], holes: [], parts: [], rings: [], events: [],
     fireCd: 0, spawnCd: 1.2, holeCd: 22, waveCd: 9,
   };
@@ -155,7 +155,7 @@ function die(g) {
 export function respawn(g) {
   const p = g.player;
   if (g.over || p.dead <= 0) return;
-  p.dead = 0; p.inv = 2.2; p.vx = p.vy = 0;
+  p.dead = 0; p.inv = 2.2; p.vx = p.vy = 0; p.angle = Math.PI / 2;
   p.x = g.w / 2; p.y = g.h / 2;
   g.spawnCd = 1.2; g.waveCd = Math.max(g.waveCd, 5);
   emit(g, 'respawn', p.x, p.y);
@@ -205,7 +205,6 @@ function director(g, dt) {
     const pool = ['drift', 'drift', 'seek', 'seek', 'seek'];
     if (t > 12) pool.push('dodge', 'dodge');
     if (t > 22) pool.push('split');
-    if (t > 30) pool.push('bounce');
     if (t > 50) pool.push('worm');
     const type = pool[Math.floor(g.random() * pool.length)];
     const n = type === 'worm' ? 1 : 1 + Math.floor(g.random() * Math.min(4, 1 + t / 30));
@@ -217,13 +216,11 @@ function director(g, dt) {
     g.waveCd = Math.max(6, 16 - t * 0.04);
     const waves = ['corners'];
     if (t > 25) waves.push('ring');
-    if (t > 40) waves.push('wall');
     if (t > 70) waves.push('swarm');
     const w = waves[Math.floor(g.random() * waves.length)];
     const k = Math.min(1, t / 180);
     if (w === 'corners') corners(g, g.random() < 0.5 ? 'seek' : 'drift', 3 + Math.round(k * 4));
     else if (w === 'ring') ring(g, g.random() < 0.6 ? 'drift' : 'seek', 10 + Math.round(k * 10), 52);
-    else if (w === 'wall') edgeLine(g, 'bounce', 8 + Math.round(k * 10));
     else { const at = spawnPoint(g, 12, 70); for (let i = 0; i < 10 + k * 8; i++) addEnemy(g, g.random() < 0.5 ? 'dodge' : 'seek', at.x + (g.random() - 0.5) * 20, at.y + (g.random() - 0.5) * 20); }
     emit(g, 'wave', g.w / 2, g.h / 2, { kind: w });
   }
@@ -423,10 +420,16 @@ export function stepGame(g, dt, input) {
     g.fireCd -= dt;
     const f = Math.hypot(input.fx, input.fy);
     if (f > 0.35) { p.aimX = input.fx / f; p.aimY = input.fy / f; }
+    // the heart turns its point (the cannon) to where it fires, or else where it is going
+    const want = f > 0.35 ? Math.atan2(p.aimY, p.aimX) : m > 0.2 ? Math.atan2(my, mx) : p.angle;
+    let turn = want - p.angle;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    p.angle += turn * Math.min(1, dt * (f > 0.35 ? 22 : 9));
     if (f > 0.35 && g.fireCd <= 0) {
       g.fireCd = FIRE_GAP;
       const ux = p.aimX, uy = p.aimY;
-      for (const s of [-1.5, 1.5]) {
+      // out of the point of the heart
+      for (const s of [-1.3, 1.3]) {
         g.shots.push({ x: p.x - uy * s + ux * 5, y: p.y + ux * s + uy * 5, vx: ux * SHOT_SPEED, vy: uy * SHOT_SPEED, life: 2 });
       }
       emit(g, 'shot', p.x, p.y, { dx: ux, dy: uy });

@@ -6,15 +6,16 @@ export function drawGame(d, g, pal, t, calm) {
   const hues = [pal.raspberry, pal.coral, pal.teal, pal.white];
 
   for (const q of g.parts) {
-    const k = Math.min(1, q.life / (q.max * 0.6));
-    const c = hues[q.hue];
-    d.plot(q.x, q.y, c, (q.debris ? 0.85 : 1) * k);
+    // crisp: full strength, then a flicker out; nothing fades into a smear
+    if (!q.debris && q.life < q.max * 0.25 && Math.floor(t * 30 + q.x) % 2) continue;
+    d.plot(q.x, q.y, hues[q.hue], 1);
   }
 
   for (const r of g.rings) {
     const fade = 1 - r.r / r.max;
-    d.circle(r.x, r.y, r.r, r.harm ? pal.white : pal.teal, 0.25 + fade * 0.7);
-    if (r.harm) d.circle(r.x, r.y, Math.max(0, r.r - 3), pal.coral, fade * 0.6);
+    if (fade < 0.15) continue;
+    d.circle(r.x, r.y, r.r, r.harm ? pal.white : pal.teal, 1);
+    if (r.harm) d.circle(r.x, r.y, Math.max(0, r.r - 2), pal.coral, 1);
   }
 
   for (const h of g.holes) {
@@ -41,60 +42,55 @@ export function drawGame(d, g, pal, t, calm) {
     const f = (c) => (e.flash > 0 ? pal.white : c);
     const x = e.x, y = e.y;
     switch (e.type) {
-      case 'drift': {          // four-armed pinwheel
+      case 'drift': {          // four thick arms, turning
         for (let k = 0; k < 4; k++) {
           const an = e.spin * 1.5 + (k * TAU) / 4, r = 3.4 * grow;
-          const ex = x + Math.cos(an) * r, ey = y + Math.sin(an) * r;
-          d.line(x, y, ex, ey, f(pal.lilac), a);
-          d.plot(ex + Math.cos(an + 1.6) * 1.4, ey + Math.sin(an + 1.6) * 1.4, f(pal.lilac), a);
+          const ex = x + Math.cos(an) * r, ey = y + Math.sin(an) * r, nx = -Math.sin(an) * 0.7, ny = Math.cos(an) * 0.7;
+          d.line(x + nx, y + ny, ex + nx, ey + ny, f(pal.lilac), a);
+          d.line(x - nx, y - ny, ex - nx, ey - ny, f(pal.lilac), a);
+          d.plot(ex + Math.cos(an + 1.6) * 1.5, ey + Math.sin(an + 1.6) * 1.5, f(pal.lilac), a);
         }
-        break;
-      }
-      case 'seek': {           // breathing diamond
-        const r = (3.4 + Math.sin(e.age * 6) * 0.6) * grow;
-        d.poly(x, y, r, 4, 0, f(pal.coral), a);
         d.plot(x, y, f(pal.white), a);
         break;
       }
-      case 'dodge': {          // box with a cross
-        const r = 3.8 * grow;
-        d.poly(x, y, r, 4, Math.PI / 4, f(pal.teal), a);
-        const s = r * 0.45;
-        d.line(x - s, y - s, x + s, y + s, f(pal.teal), a);
-        d.line(x - s, y + s, x + s, y - s, f(pal.teal), a);
+      case 'seek': {           // breathing diamond
+        const r = (3.3 + Math.sin(e.age * 6) * 0.5) * grow;
+        d.fill(x, y, r, 4, 0, f(pal.coral), a);
+        d.plot(x, y, f(pal.white), a);
         break;
       }
-      case 'split': {          // two counter-turning squares
-        const r = 4.2 * grow;
-        d.poly(x, y, r, 4, e.spin, f(pal.raspberry), a);
-        d.poly(x, y, r * 0.5, 4, -e.spin * 1.7, f(pal.coral), a);
+      case 'dodge': {          // a square ring with a heavy core
+        const r = 3.9 * grow;
+        d.poly(x, y, r, 4, Math.PI / 4, f(pal.teal), a);
+        d.poly(x, y, r - 1, 4, Math.PI / 4, f(pal.teal), a);
+        d.fill(x, y, r * 0.4, 4, Math.PI / 4, f(pal.white), a);
+        break;
+      }
+      case 'split': {          // a turning block with a counter-turning heart
+        const r = 4.3 * grow;
+        d.fill(x, y, r, 4, e.spin, f(pal.raspberry), a);
+        d.fill(x, y, r * 0.45, 4, -e.spin * 1.7, f(pal.coral), a);
         break;
       }
       case 'shard':
-        d.poly(x, y, 2.4 * grow, 3, e.spin * 3, f(pal.raspberry), a);
+        d.fill(x, y, 2.6 * grow, 3, e.spin * 3, f(pal.raspberry), a);
         break;
-      case 'bounce': {         // chevron along its line of travel
-        const m = Math.hypot(e.vx, e.vy) || 1, ux = e.vx / m, uy = e.vy / m;
-        const tx = x + ux * 3.4, ty = y + uy * 3.4;
-        d.line(tx, ty, x - ux * 2.4 - uy * 2.8, y - uy * 2.4 + ux * 2.8, f(pal.coral), a);
-        d.line(tx, ty, x - ux * 2.4 + uy * 2.8, y - uy * 2.4 - ux * 2.8, f(pal.coral), a);
-        d.line(tx, ty, x - ux * 1.5, y - uy * 1.5, f(pal.white), a * 0.8);
-        break;
-      }
       case 'worm': {
         e.tail.forEach((s, i) => {
-          const k = 1 - i / e.tail.length;
-          d.plot(s.x, s.y, i % 3 ? pal.teal : pal.coral, a * (0.45 + k * 0.55));
+          const c = i % 3 ? pal.teal : pal.coral;
+          d.plot(s.x, s.y, c, a); d.plot(s.x + 1, s.y, c, a); d.plot(s.x, s.y + 1, c, a); d.plot(s.x + 1, s.y + 1, c, a);
         });
-        d.poly(x, y, 2.8 * grow, 4, 0, f(pal.teal), a);
+        d.fill(x, y, 3 * grow, 4, 0, f(pal.teal), a);
         d.plot(x, y, f(pal.raspberry), a);
         break;
       }
       case 'spark': {
         const on = calm || Math.sin(t * 30 + e.clock * 5) > -0.3;
-        d.plot(x, y, pal.white, a);
-        d.plot(x + 1, y, on ? pal.coral : pal.white, a * 0.8);
-        d.plot(x, y + 1, on ? pal.coral : pal.white, a * 0.8);
+        for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) d.plot(x + i, y + j, i === j && on ? pal.coral : pal.white, a);
+        break;
+      }
+      case 'bounce': {         // (no longer spawned)
+        d.fill(x, y, 3 * grow, 3, Math.atan2(e.vy, e.vx), f(pal.coral), a);
         break;
       }
     }

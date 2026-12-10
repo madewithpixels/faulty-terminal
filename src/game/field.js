@@ -7,6 +7,7 @@ import { SPACING, RANGE } from './warp.js';
 const DECL = `uniform sampler2D uDots, uGlyphs, uCells, uWarp;
 uniform vec2 uDotN, uCellN, uGridN, uMeshN;
 uniform float uField;
+uniform vec4 uShip;
 uniform vec4 uHole0, uHole1, uHole2, uHole3;
 `;
 
@@ -41,10 +42,16 @@ const LAYER = `{
 vec2 k = floor(gc0);
 vec2 cellAt = vec2(k.x, uCellN.y - 1.0 - k.y);
 float keepF = texture2D(uCells, (cellAt + 0.5) / uCellN).a;
-vec3 glow = texture2D(uCells, vec2(gc0.x, uCellN.y - gc0.y) / uCellN).rgb;
 col = mix(uBgColor, col, uField * keepF);
 col = mix(col, vec3(0.012, 0.018, 0.022), gDark);
-col = 1.0 - (1.0 - col) * (1.0 - clamp(glow * 0.5 + gRing, 0.0, 1.0));
+col = 1.0 - (1.0 - col) * (1.0 - clamp(gRing, 0.0, 1.0));
+// the ship's shadow: a defined dark disc in the glass under the heart, softer beyond
+if(uShip.w > 0.0){
+float sr = length((gc0 - uShip.xy) * vec2(1.0, 1.0)), SR = uShip.z;
+float core = 1.0 - smoothstep(SR * 0.9, SR, sr);
+float skirt = 1.0 - smoothstep(SR, SR * 1.6, sr);
+col = mix(col, vec3(0.03, 0.06, 0.07), uShip.w * max(core * 0.55, skirt * 0.22));
+}
 // game dots sit on their own even lattice, five to a cell, gaps between them
 vec2 dl = gc0 * 5.0;
 vec2 di = floor(dl), df = fract(dl);
@@ -94,7 +101,7 @@ export function createLayer() {
         uDots: { value: textures.dots }, uGlyphs: { value: textures.glyphs }, uCells: { value: textures.cells }, uWarp: { value: textures.warp },
         uDotN: { value: new Float32Array([1, 1]) }, uCellN: { value: new Float32Array([1, 1]) },
         uGridN: { value: new Float32Array([1, 1]) }, uMeshN: { value: new Float32Array([1, 1]) },
-        uField: { value: 1 }, uHole0: { value: holes[0] }, uHole1: { value: holes[1] }, uHole2: { value: holes[2] }, uHole3: { value: holes[3] },
+        uField: { value: 1 }, uShip: { value: new Float32Array(4) }, uHole0: { value: holes[0] }, uHole1: { value: holes[1] }, uHole2: { value: holes[2] }, uHole3: { value: holes[3] },
       };
     },
     frame(program) {
@@ -109,6 +116,7 @@ export function createLayer() {
       u.uGridN.value[0] = grid[0]; u.uGridN.value[1] = grid[1];
       u.uMeshN.value[0] = warp.cols; u.uMeshN.value[1] = warp.rows;
       u.uField.value = field;
+      u.uShip.value.set(frameData.ship || [0, 0, 0, 0]);
       holes.forEach((h, i) => { const v = (frameData.holes || [])[i]; if (v) h.set(v); else h.fill(0); });
     },
   };
@@ -121,10 +129,11 @@ export function fieldOptions(page, { cellPx, coarse, allowSoftware, layer, heart
     // the heart forms in the field and lifts off the glass, as on the home page
     logoLift: heart, logoOrigin: 'target', logoResolve: false, gridLock: '',
     reveal: 'instant', ripple: true, pageLoadAnimation: false, deferLoop: false, warmStart: false, rippleOriginSelector: '',
-    maskText: '', overscan: false, tiltReact: false, mouseReact: false, pause: false,
+    // the cursor effect follows the ship (index.js drives it); no afterglow, no colour fringe: nothing smears
+    maskText: '', overscan: false, tiltReact: false, mouseReact: true, pause: false,
+    phosphorOn: false, chromaticAberration: 0,
     dpr: Math.min(window.devicePixelRatio || 1, 1.5), maxPixels: 1600000,
     targetFPS: 60, autoTune: true, fpsLow: 45, renderScaleMin: coarse ? 0.55 : 0.65, renderScaleMax: 1,
-    chromaticAberration: coarse ? 0 : page.chromaticAberration,
     softwareFallback: !allowSoftware, debugPanel: false,
   });
 }

@@ -24,8 +24,14 @@ export const CHARS = Object.keys(F).join('');
 export const FONT = {};
 for (const k of CHARS) FONT[k] = F[k].split(' ').map((r) => [...r].map(Number));
 
-/* the madewithpixels heart, 9×7: r raspberry, c coral, t teal */
-export const HEART = ['.rr...tt.', 'rrrrcctct', 'rrcrcctct', 'rrcrcctct', '.rcrctttt', '...ccct..', '.....t...'];
+/* the madewithpixels heart, 9×7, from the terminal's own masks (FaultyTerminal.heartMasks):
+   per row [a, b], code = bit a + 2 × bit b: 1 raspberry, 2 teal, 3 coral */
+const MASKS = [[6, 192], [95, 496], [95, 500], [95, 500], [30, 244], [24, 56], [0, 32]];
+export function heartRows(masks = MASKS) {
+  return masks.map(([a, b]) => Array.from({ length: 9 }, (_, col) => '.rtc'[((a >> col) & 1) + 2 * ((b >> col) & 1)]).join(''));
+}
+export let HEART = heartRows();
+export function useHeart(masks) { if (masks && masks.length === 7) HEART = heartRows(masks); }
 
 export function createDots(cols, rows, oy) {
   const W = cols * 5, H = rows * 5;
@@ -68,6 +74,19 @@ export function createDots(cols, rows, oy) {
         api.line(px, py, nx, ny, c, a);
         px = nx; py = ny;
       }
+    },
+    /** a filled regular polygon */
+    fill(x, y, r, sides, turn, c, a) {
+      const pts = Array.from({ length: sides }, (_, i) => [x + Math.cos(turn + (i / sides) * Math.PI * 2) * r, y + Math.sin(turn + (i / sides) * Math.PI * 2) * r]);
+      for (let py = Math.floor(y - r); py <= Math.ceil(y + r); py++) for (let px = Math.floor(x - r); px <= Math.ceil(x + r); px++) {
+        let inside = false;
+        for (let i = 0, j = sides - 1; i < sides; j = i++) {
+          const [xi, yi] = pts[i], [xj, yj] = pts[j];
+          if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+        }
+        if (inside) plot(px, py, c, a);
+      }
+      api.poly(x, y, r, sides, turn, c, a);
     },
     circle(x, y, r, c, a) { api.poly(x, y, r, Math.max(8, Math.round(r * 2.4)), 0, c, a); },
     /** the heart, one dot per pixel, centred */

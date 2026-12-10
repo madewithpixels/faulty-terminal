@@ -5,9 +5,9 @@
    into the glass, the heart forms out of the glyph field and lifts off it (the
    home page's resolve), and that heart is your ship. Everything else is lit
    dots of the terminal's own glyph grid. */
-import { createGame, resizeGame, stepGame, respawn, PLAYER_SPEED } from './sim.js';
+import { createGame, resizeGame, stepGame, respawn } from './sim.js';
 import { createWarp } from './warp.js';
-import { createDots, HEART } from './dots.js';
+import { createDots, HEART, useHeart } from './dots.js';
 import { createLayer, fieldOptions } from './field.js';
 import { drawGame } from './draw.js';
 import { createInput } from './input.js';
@@ -15,7 +15,6 @@ import { createAudio } from './audio.js';
 import { createLocalScores, qualifies, SIZE } from './scores.js';
 import css from './game.css';
 
-const TITLE = 'SEGFAULT';
 const STEP = 1 / 60;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const DIVE_MS = 750;
@@ -44,13 +43,15 @@ let current = null;
 /** options: host (element to fill), audioContext, scores, onClose, allowSoftware, origin {x, y} (where the dive aims) */
 export function open(options = {}) {
   if (current) return current;
+  const TITLE = String(options.title || (window.FaultyTerminalConfig || {}).gameTitle || '');   // the name is still to be decided
+  const NAME = TITLE || 'A present';
   const host = options.host || document.body.appendChild(document.createElement('div'));
   host.className = 'ftg-root';
   host.textContent = '';
   host.removeAttribute('style');
   host.tabIndex = -1;
   host.setAttribute('role', 'application');
-  host.setAttribute('aria-label', TITLE + ', a twin-stick shooter. Escape quits.');
+  host.setAttribute('aria-label', NAME + ': a twin-stick shooter. Escape quits.');
   const style = document.createElement('style');
   style.textContent = css;
   host.appendChild(style);
@@ -72,6 +73,7 @@ export function open(options = {}) {
   // the ship: the madewithpixels heart, 9×7 pixels, laid out like the site's .mwp-logo
   const ship = el('div', 'ftg-ship');
   ship.setAttribute('aria-hidden', 'true');
+  if (window.FaultyTerminal) useHeart(window.FaultyTerminal.heartMasks);   // the terminal's own heart, pixel for pixel
   HEART.forEach((row) => [...row].forEach((ch) => el('i', ch === '.' ? '' : 'ftg-' + ch, '', '', ship)));
   const live = el('div', 'ftg-live');
   live.setAttribute('aria-live', 'polite');
@@ -200,11 +202,17 @@ export function open(options = {}) {
 
   /* ---- the heart ---- */
   const toScreen = (x, y) => term.toScreen(x / 5, gy - y / 5);
-  function placeShip(x, y, tilt = 0) {
+  let kick = 0, shipAt = null;
+  /** angle: where the heart's point faces (radians, screen); its natural point is straight down */
+  function placeShip(x, y, angle = Math.PI / 2, scale = 1) {
     const [sx, sy] = toScreen(x, y);
     const w = ship.offsetWidth, h = ship.offsetHeight;
-    ship.style.transform = `translate(${(sx - w / 2).toFixed(1)}px, ${(sy - h / 2).toFixed(1)}px) rotate(${tilt.toFixed(1)}deg)`;
+    const bx = -Math.cos(angle) * kick, by = -Math.sin(angle) * kick;     // recoil, away from the point
+    ship.style.transform = `translate(${(sx - w / 2 + bx).toFixed(1)}px, ${(sy - h / 2 + by).toFixed(1)}px) rotate(${(angle - Math.PI / 2).toFixed(3)}rad) scale(${scale.toFixed(3)})`;
+    shipAt = [sx, sy, w];
   }
+  // a heartbeat: two quick beats, then a rest
+  const beat = (t) => { const k = t % 1.1; return calm ? 0 : Math.max(0, Math.sin(Math.min(1, k / 0.14) * Math.PI)) * 0.07 + Math.max(0, Math.sin(Math.min(1, Math.max(0, k - 0.2) / 0.14) * Math.PI)) * 0.05; };
   /** The heart forms in the glyph field mid-screen, lifts off the glass and lands. */
   function formHeart(speed, then) {
     lifting = true;
@@ -222,7 +230,7 @@ export function open(options = {}) {
     next = after;
     setState('intro');
     formHeart(after === 'title' ? 1 : 1.5, () => {
-      if (next === 'play') start(); else { setState('title'); say(TITLE + '. Press Enter or tap to start. Escape quits.'); }
+      if (next === 'play') start(); else { setState('title'); say(NAME + '. Press Enter or tap to start. Escape quits.'); }
     });
   }
 
@@ -323,12 +331,12 @@ export function open(options = {}) {
       const keys = coarse ? ['LEFT SIDE MOVES', 'RIGHT SIDE FIRES'] : ['WASD MOVE', 'ARROWS FIRE', 'SPACE BOMB'];
       const gift = gx >= 34 ? ['A PRESENT FOR GETTING IN TOUCH'] : ['A PRESENT FOR', 'GETTING IN TOUCH'];
       const short = gy < 26;
-      if (bigFits(TITLE) && !short) bigCentred(TITLE, m - 10); else centred(TITLE, m - 4, pal.white);
+      if (TITLE) { if (bigFits(TITLE) && !short) bigCentred(TITLE, m - 10); else centred(TITLE, m - 4, pal.white); }
+      // a blank row between lines, so the characters never touch
       let r = m + 3;
-      for (const line of gift) centred(line, r++, pal.teal);
-      r++;
-      if (!short) for (const line of keys) centred(line, r++, pal.coral);
-      if (blink) centred(coarse ? 'TAP TO START' : 'PRESS ENTER', r + 1, pal.white);
+      for (const line of gift) { centred(line, r, pal.white); r += 2; }
+      if (!short) for (const line of keys) { centred(line, r, pal.coral); r += 2; }
+      if (blink) centred(coarse ? 'TAP TO START' : 'PRESS ENTER', r + 1, pal.teal);
     } else if (state === 'pause') {
       if (bigFits('PAUSED')) bigCentred('PAUSED', m - 7); else centred('PAUSED', m - 2, pal.white);
       centred(coarse ? 'TAP TO RESUME' : 'ENTER TO RESUME', m + 1, pal.white);
@@ -362,7 +370,7 @@ export function open(options = {}) {
     for (const ev of game.events) {
       const { x, y } = ev;
       audio.play(ev.type);
-      if (ev.type === 'shot') warp.impulse(x + ev.dx * 6, y + ev.dy * 6, 8, 7);
+      if (ev.type === 'shot') { warp.impulse(x + ev.dx * 6, y + ev.dy * 6, 8, 7); kick = 2.2; }
       else if (ev.type === 'wall') warp.impulse(x, y, 10, 18);
       else if (ev.type === 'hit' || ev.type === 'holeHit') warp.impulse(x, y, 10, 14);
       else if (ev.type === 'kill') warp.impulse(x, y, 22, 60);
@@ -398,6 +406,10 @@ export function open(options = {}) {
         drone += 0.08 + h.mass * 0.012;
       }
       for (const r of game.rings) warp.ring(r.x, r.y, r.r, r.harm ? 12 : 7);
+      // everything that moves leans on the glyph grid
+      for (const e of game.enemies) if (e.warm <= 0) warp.impulse(e.x, e.y, 10, 2.4);
+      const p = game.player;
+      if (p.dead <= 0) warp.impulse(p.x, p.y, 16, 2 + Math.hypot(p.vx, p.vy) * 0.05);
       audio.drone(drone);
       if (game.over) gameOver();
     } else if (game && game.over) {
@@ -407,6 +419,7 @@ export function open(options = {}) {
     if (warp) warp.step(STEP);
   }
 
+  let shadow = 0;
   function paint() {
     dots.clear();
     const showGame = game && (state === 'play' || state === 'pause' || (state === 'over' && since < 2));
@@ -415,21 +428,28 @@ export function open(options = {}) {
     dots.finish(0.7);
     const holes = showGame ? game.holes.map((h) => [h.x / 5, gy - h.y / 5,
       (h.warm > 0 ? (1 - h.warm / 1.4) * 0.5 : Math.min(1.3, 0.6 + h.mass * 0.05)) * (1 + h.flash * 3) * (calm ? 0.6 : 1), h.r / 5]) : [];
-    layer.set({ dots, warp, grid: [gx, gy], holes, field: state === 'play' ? 0.6 : 1 });
+    const shipOn = ship.style.visibility !== 'hidden' && !lifting && (state === 'play' || state === 'pause' || state === 'title' || state === 'intro');
+    const sx = game && (state === 'play' || state === 'pause') ? game.player.x : shipPos.x, sy = game && (state === 'play' || state === 'pause') ? game.player.y : shipPos.y;
+    shadow += ((shipOn && !(game && game.player.dead > 0 && state === 'play') ? 1 : 0) - shadow) * 0.2;
+    const shadowR = (ship.offsetWidth * 0.5) / cellPx;
+    layer.set({ dots, warp, grid: [gx, gy], holes, field: state === 'play' ? 0.7 : 1, ship: [sx / 5, gy - sy / 5, shadowR, shadow] });
 
     // the ship rides above the glass
     const p = game && game.player;
     if (state === 'play' || state === 'pause') {
       if (p.dead <= 0 && !lifting) {
         shipPos.x = p.x; shipPos.y = p.y;
-        placeShip(p.x, p.y, Math.max(-14, Math.min(14, (p.vx / PLAYER_SPEED) * 14)));
+        kick *= 0.7;
+        placeShip(p.x, p.y, p.angle, 1 + beat(clock) * 0.4);
         ship.style.visibility = '';
         ship.style.opacity = p.inv > 0 && Math.floor(clock * 5) % 2 ? '0.35' : '';
       }
     } else if (!lifting && (state === 'title' || state === 'intro')) {
       // idle: the heart breathes where it landed
-      placeShip(shipPos.x, shipPos.y + (calm ? 0 : Math.sin(clock * 2) * 0.6));
+      placeShip(shipPos.x, shipPos.y, Math.PI / 2, 1 + beat(clock));
     } else if (!lifting) ship.style.visibility = 'hidden';
+    // the terminal's own cursor effect follows the heart
+    if (shipAt && !lifting && ship.style.visibility !== 'hidden') term.pointer(shipAt[0], shipAt[1]);
   }
 
   function frame(now) {
@@ -461,7 +481,7 @@ export function open(options = {}) {
   }
 
   // the heart's pixel size has nothing to do with the cells
-  const shipPx = Math.max(3, Math.min(5, Math.round(cellPx * 0.2)));
+  const shipPx = Math.max(3, Math.min(7, Math.round(cellPx * 0.22)));
   ship.style.setProperty('--px', shipPx + 'px');
 
   input = createInput(host, act);
@@ -489,7 +509,7 @@ export function open(options = {}) {
     checkGrid();
     intro('title');
   }, calm ? 300 : DIVE_MS * 0.8);
-  say(TITLE + ' is starting.');
+  say(NAME + ' is starting.');
 
   Object.defineProperties(current, Object.getOwnPropertyDescriptors({
     get state() { return state; },

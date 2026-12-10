@@ -1,6 +1,6 @@
 # SEGFAULT: the hidden game (`game/claude`)
 
-A twin-stick arena shooter a level deeper inside the terminal: it runs in the real faulty-terminal shader, with the launching page's look. Offered from a button; nothing extra downloads until it is pressed.
+A twin-stick arena shooter a level deeper inside the terminal: it runs in the real faulty-terminal shader, with the launching page's look. Its name is still to be decided: set `FaultyTerminalConfig.gameTitle` to show one. Offered from a button; nothing extra downloads until it is pressed.
 
 ## Try it
 `npm ci && npm run build`, serve the repo folder with any static server (`npx serve .`), and open `demo/game.html`.
@@ -18,10 +18,10 @@ Rules tests: `node scripts/test-game.mjs`.
 M or the note button mutes.
 
 ## What is in it
-- **The launch:** the page dives into the glass; the game's terminal (the launching page's own settings) comes up and the madewithpixels heart forms in the glyph field and lifts off it, using the home page's lift resolve. That heart is your ship, and it re-forms the same way after each life.
-- **Enemies** (original names and art; arena-shooter behaviours): drifters wander, seekers home in, dodgers sidestep your shots, splitters break into three orbiting shards, bouncers ricochet in lines from an edge, worms trail tails you cannot shoot, sparks swarm out of an overfed black hole. Waves arrive in formations: corners, a ring round you, a wall, a swarm.
+- **The launch:** knocked-out headings (the big 'Thanks') drop out of the page's field, then the page dives into the glass; the game's terminal (the launching page's own settings) comes up and the madewithpixels heart forms in the glyph field and lifts off it, using the home page's lift resolve. That heart (the terminal's own 9×7 mask) is your ship: its point is the cannon and turns to where you fire, it kicks back on each shot, beats on the title, casts a shadow on the glass, and drags the terminal's cursor effect with it. It re-forms the same way after each life.
+- **Enemies** (original names and art; arena-shooter behaviours): drifters wander, seekers home in, dodgers sidestep your shots, splitters break into three orbiting shards, worms trail tails you cannot shoot, sparks swarm out of an overfed black hole. Waves arrive in formations: corners, a ring round you, a swarm. Every enemy leans on the glyph grid as it moves.
 - **Black holes** drift, pull you, enemies, shots and loose dots, throw dots into orbit, bend and swirl the glyph field, attract each other, orbit and merge. They grow as they feed and burst into sparks at fourteen; shoot or bomb them for big points.
-- **No trails:** every frame is drawn fresh; only explosion dots fade.
+- **No trails or smear:** every frame is drawn fresh, the terminal's phosphor afterglow and colour fringe are off in the game, objects cast no glow, and explosion dots flicker out rather than fade.
 - **High scores:** 3 letters, top 8, stored in the browser.
 
 ## How it works

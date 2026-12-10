@@ -1,40 +1,39 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>faulty-terminal: game demo</title>
-<style>
-  :root { --ft-cell: 22px; --slate: #2b464e; --teal: #3dc096; --coral: #f28745; --raspberry: #e84f5c; }
-  body { margin: 0; background: var(--slate); color: #e9f4f0; font: 16px/1.5 system-ui, sans-serif; }
-  .faulty-terminal { position: fixed; inset: 0; }
-  main { position: relative; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 24px; box-sizing: border-box; }
-  h1 { margin: 0; font-size: 2rem; }
-  button { font: inherit; padding: 14px 22px; border-radius: 8px; border: 0; background: var(--coral); color: #101a1d; cursor: pointer; }
-  @media (max-width: 600px) { :root { --ft-cell: 15px; } }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#223f45">
+  <title>We’ll be in touch. | game demo</title>
+  <!-- stands in for /contact-success, with that page's terminal settings -->
+  <style>
+    @font-face{font-family:Apercu;src:url(https://cdn.prod.website-files.com/683cced100c63d0f60a847a3/683cd03853773d9881c1cc2f_Apercu-Bold.woff2) format("woff2");font-weight:700;font-display:swap}
+    :root { --slate:#223f45; --coral:#f77a58; --teal:#1c8675; --raspberry:#e03a5c; --offwhite:#e6e6e6; --pitch:clamp(9px,2.3vw,30px); color-scheme:dark; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:Apercu,Arial,sans-serif; color:var(--offwhite); background:var(--slate); }
+    main { height:100vh; height:100svh; position:relative; overflow:hidden; isolation:isolate; }
+    .field { position:absolute; inset:0; }
+    #ft-thanks { position:absolute; pointer-events:none; top:50%; left:50%; transform:translate(-50%,-50%); font:bold 45vw/.7 Apercu,Arial,sans-serif; letter-spacing:-.06em; -webkit-text-stroke:5px currentColor; margin:0; color:#36535a; }
+    .thanks-copy { position:absolute; bottom:max(7.5svh,24px); left:4%; width:92%; display:grid; justify-items:center; text-align:center; }
+    .thanks-copy p { margin:0; font-weight:700; font-size:clamp(44px,9.8vw,210px); letter-spacing:-.065em; line-height:.96; }
+    button { cursor:pointer; border:0; border-radius:50px; padding:14px 22px; margin-top:clamp(18px,2.6vh,35px); background:var(--coral); color:#272d30; font:700 16px/1 Apercu,Arial,sans-serif; }
+    button:hover { background:#ff9b7d; }
+    @media(orientation:portrait) { #ft-thanks { font-size:29vw; -webkit-text-stroke:0; } .thanks-copy { bottom:12svh; } }
+  </style>
 </head>
-<body>
-<!-- stands in for /contact-success -->
-<div class="faulty-terminal" data-ft-reveal="fade" data-ft-debug-panel="false" data-ft-cell-px="var(--ft-cell)" data-ft-brightness="1.4" data-ft-mwp-color-strength="0.8" data-ft-mwp-density="0.45" data-ft-curvature="0.2"></div>
-<main>
-  <h1>Thanks for getting in touch</h1>
-  <p>Here is a little something while you wait.</p>
-  <button type="button" data-ft-game>Open your present</button>
+<body><main>
+  <div class="field" aria-hidden="true" data-faulty-terminal data-ft-cell-px="var(--pitch)" data-ft-opts='{"mwpColorStrength":1,"mwpDensity":0.49,"brandMode":1,"brandStrength":0.31,"brandSpeed":0.6,"brandSoftness":0.79,"brandScale":1.1,"brandAngle":0.93,"brightness":2,"glyphGamma":3.8,"scanlineIntensity":0.6,"scanlineBarDepth":0.15,"scanlineBarSpeed":10,"glitchAmount":2.9,"flickerAmount":0.15,"noiseAmp":0.7,"curvature":0.29,"digitSize":1.1,"vignette":1,"retraceSweep":0.3,"dither":1.8,"maskFill":0.25,"maskText":"#ft-thanks","reveal":"fade","ripple":false,"pageLoadDelay":0,"pageLoadDuration":1200,"warmStart":false,"debugPanel":false}'></div>
+  <h1 id="ft-thanks">Thanks</h1>
+  <section class="thanks-copy" aria-label="Message received">
+    <p>We'll be in touch.</p>
+    <button type="button" data-ft-game>Open your present</button>
+  </section>
 </main>
 <script>
-  window.FaultyTerminalConfig = { debugPanel: false };
   // ?soft lets the demo run without graphics hardware (used for automated checks)
-  if (location.search.includes('soft')) window.FaultyTerminalConfig.gameAllowSoftware = true;
+  window.FaultyTerminalConfig = { gameAllowSoftware: location.search.includes('soft') };
+  if (location.search.includes('soft')) document.querySelector('.field').dataset.ftSoftwareFallback = 'false';
 </script>
 <script src="../dist/faulty-terminal.min.js"></script>
-<script>
-  // the launcher passes options through, so the demo can relax the hardware check
-  if (location.search.includes('soft')) {
-    document.addEventListener('click', function (e) {
-      if (e.target.closest('[data-ft-game]')) { e.stopImmediatePropagation(); window.FaultyTerminal.playGame({ allowSoftware: true }); }
-    }, true);
-  }
-</script>
 </body>
 </html>
