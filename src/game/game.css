@@ -1,9 +1,14 @@
 .ftg-root { position: fixed; inset: 0; z-index: 2147483647; background: transparent; color: #e9f4f0; overflow: hidden;
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
   overscroll-behavior: contain; outline: none; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; }
-.ftg-root .ftg-field { position: absolute; inset: 0; overflow: hidden; opacity: 0; transition: opacity .35s ease .35s; }
-.ftg-root.ftg-in .ftg-field { opacity: 1; }
-.ftg-root.ftg-out .ftg-field, .ftg-root.ftg-out .ftg-ship, .ftg-root.ftg-out .ftg-bar { opacity: 0; transition: opacity .25s ease; }
+.ftg-root .ftg-field { position: absolute; inset: 0; overflow: hidden; opacity: 0;
+  transform: scale(.14); transform-origin: var(--ftg-ox, 50%) var(--ftg-oy, 50%);
+  transition: transform var(--ftg-dive, 750ms) cubic-bezier(.2,.6,.3,1), opacity calc(var(--ftg-dive, 750ms) * .6) ease calc(var(--ftg-dive, 750ms) * .15); }
+.ftg-root.ftg-in .ftg-field { opacity: 1; transform: none; }
+.ftg-root.ftg-out .ftg-field { opacity: 0; transform: scale(.14);
+  transition: transform 520ms cubic-bezier(.55,0,.85,.35), opacity 380ms ease-in 120ms; }
+.ftg-root.ftg-calm .ftg-field, .ftg-root.ftg-calm.ftg-out .ftg-field { transform: none; }
+.ftg-root.ftg-out .ftg-ship, .ftg-root.ftg-out .ftg-bar, .ftg-root.ftg-out .ftg-bomb { opacity: 0; transition: opacity .2s ease; }
 .ftg-root .ftg-ship { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; display: grid; gap: 1px;
   grid-template-columns: repeat(9, var(--px, 4px)); grid-template-rows: repeat(7, var(--px, 4px)); will-change: transform;
   filter: drop-shadow(0 0 1px #0b1a1e) drop-shadow(0 calc(var(--px, 4px) * .8) calc(var(--px, 4px) * .9) rgba(6, 16, 20, .9)); }

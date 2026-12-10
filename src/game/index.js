@@ -133,16 +133,15 @@ export function open(options = {}) {
     audio.destroy();
     if (document.fullscreenElement === host) document.exitFullscreen().catch(() => {});
     if (options.onClose) options.onClose();      // the page terminals wake up as we surface
+    // one movement out: the game's terminal falls away into the distance while the page comes back up through the glass
     host.classList.add('ftg-out');
-    setTimeout(() => {
+    surface(() => {
       if (term) term.destroy();
       host.remove();
-      surface(() => {
-        current = null;
-        document.documentElement.style.overflow = prevOverflow;
-        if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true });
-      });
-    }, 260);
+      current = null;
+      document.documentElement.style.overflow = prevOverflow;
+      if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true });
+    });
   }
 
   let raf = 0, input = null, onHide = null, onFullscreen = null, onBlur = null, onResize = null, term = null;
@@ -502,13 +501,19 @@ export function open(options = {}) {
   host.focus({ preventScroll: true });
   raf = requestAnimationFrame(frame);
   ship.style.visibility = 'hidden';
+  // one movement in: the page falls past into the glass while the deeper terminal rises to meet it from the same point
+  const o = options.origin || { x: innerWidth / 2, y: innerHeight / 2 };
+  host.style.setProperty('--ftg-ox', o.x + 'px');
+  host.style.setProperty('--ftg-oy', o.y + 'px');
+  host.style.setProperty('--ftg-dive', DIVE_MS + 'ms');
+  if (calm) host.classList.add('ftg-calm');
   dive();
-  requestAnimationFrame(() => host.classList.add('ftg-in'));
+  requestAnimationFrame(() => requestAnimationFrame(() => host.classList.add('ftg-in')));
   setTimeout(() => {
     if (!current || closing) return;
     checkGrid();
     intro('title');
-  }, calm ? 300 : DIVE_MS * 0.8);
+  }, calm ? 300 : DIVE_MS + 40);
   say(NAME + ' is starting.');
 
   Object.defineProperties(current, Object.getOwnPropertyDescriptors({

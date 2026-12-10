@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.18.0 — the panel as an easter egg
+
+- The panel is now "behind the screen", with two tabs: **what's this?** (a plain description of the controls) and
+  **every dial** (the full controls, unchanged, under a flashing warning).
+- First visit opens on the description; the last tab used is remembered (`localStorage` key `ft-debug-tab`).
+- Close button (×) and Escape. Backtick now works while a slider or tick box has focus.
+- The selected-terminal outline only shows on every dial, with more than one terminal.
+- The React Bits copyright and permission notice is in the repo and at the top of every built file.
+- No change to the field, the options or the API.
+
 ## 1.15.0 — text mask: knock an element's text out of the field (branch `feature/text-mask`)
 
 - New options, off by default: `maskText` (selector), `maskFill` (0.25), `maskDelayMs` (600), `maskInMs` (1100).

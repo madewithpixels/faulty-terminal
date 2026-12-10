@@ -1,4 +1,5 @@
 import { Renderer, Program, Mesh, Color, Triangle, RenderTarget, Texture } from 'ogl';
+import { buildAbout, ABOUT_CSS } from './about.js';
 import css from './faulty-terminal.css';
 
 // ---------------------------------------------------------------------------
@@ -2988,8 +2989,8 @@ function buildDebugPanel(instances){
   if(!document.getElementById('ft-debug-styles')){
     const s=document.createElement('style');
     s.id='ft-debug-styles';
-    s.textContent=`
-#ft-debug{position:fixed;top:16px;right:16px;z-index:99999;width:340px;max-height:88vh;
+    s.textContent=ABOUT_CSS+`
+#ft-debug{position:fixed;top:16px;right:16px;z-index:99999;width:340px;max-width:calc(100vw - 32px);max-height:88vh;
 display:flex;flex-direction:column;background:rgba(8,12,16,0.93);color:#ccc;
 font:11px/1.5 monospace;border:1px solid #2a3a40;border-radius:8px;
 box-shadow:0 8px 32px rgba(0,0,0,0.6);backdrop-filter:blur(10px);}
@@ -3098,11 +3099,20 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
   }
   const panel=document.createElement('div');
   panel.id='ft-debug';
+  panel.setAttribute('role','dialog');
+  panel.setAttribute('aria-label','Behind the screen: background controls');
   document.body.appendChild(panel);
   panel.innerHTML=`
-<div id="ft-dbh"><b>🎛 ft debug</b><small>\` toggle</small><span class="ft-win">
+<div id="ft-dbh"><b>👾 behind the screen</b><span class="ft-win">
 <button data-mode="left" title="Dock left">◧</button><button data-mode="float" title="Float (drag the bar)">▢</button>
-<button data-mode="right" title="Dock right">◨</button><button id="ft-pop" title="Pop out into its own window">⧉</button></span></div>
+<button data-mode="right" title="Dock right">◨</button><button id="ft-pop" title="Pop out into its own window">⧉</button>
+<button id="ft-close" title="Close" aria-label="Close">×</button></span></div>
+<div id="ft-tabs" role="tablist">
+<button type="button" role="tab" data-tab="about">what's this?</button>
+<button type="button" role="tab" data-tab="workshop">every dial</button></div>
+<div id="ft-about" class="ft-pane" role="tabpanel"></div>
+<div id="ft-workshop" role="tabpanel" hidden>
+<div class="ft-warn">These are the real controls I tune with. Some can make the screen flash or flicker - take care if that bothers you.</div>
 <div id="ft-ibar">
 <button id="ft-prev">◀</button>
 <span id="ft-ilabel">Terminal 1 / ${instances.length}</span>
@@ -3116,6 +3126,7 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
 </div>
 <div id="ft-dbk" style="padding:0 12px 8px;color:#667;display:flex;gap:6px;align-items:center;flex-shrink:0;">
 <label style="display:flex;gap:5px;align-items:center;cursor:pointer;" title="Remember the panel's values, layout and open state in this browser and re-apply them after a reload. Other visitors are unaffected."><input type="checkbox" id="ft-keep" style="accent-color:#3dc096;margin:0;"> keep tweaks on reload</label>
+</div>
 </div>`;
   if(instances.length<=1){
     panel.querySelector('#ft-prev').style.visibility='hidden';
@@ -3137,6 +3148,10 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
   const ilabel=panel.querySelector('#ft-ilabel');
   let currentIdx=0;
   const inst=()=>instances[currentIdx];
+  // Which tab: remembered, so whoever lives in "every dial" lands there.
+  const TAB_KEY='ft-debug-tab', TABS=['about','workshop'];
+  let tab='about';
+  try{ const t=localStorage.getItem(TAB_KEY); if(TABS.includes(t)) tab=t; }catch(e){}
   // Name each instance after where it sits, so "which one am I dragging?" has
   // an answer that survives more than one terminal on a page.
   // Layout/utility class names say nothing about *which* terminal this is.
@@ -3162,12 +3177,13 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
   marker.textContent='.ft-panel-selected{outline:2px solid #3DC096;outline-offset:-2px;}';
   document.head.appendChild(marker);
   function markSelected(){
-    instances.forEach((it,i)=>it.ctn.classList.toggle('ft-panel-selected',i===currentIdx));
+    const on=tab==='workshop' && instances.length>1;
+    instances.forEach((it,i)=>it.ctn.classList.toggle('ft-panel-selected',on && i===currentIdx));
   }
   // Alt-click a terminal to bring it into the panel. The containers are
   // pointer-events:none, so hit-test their rects rather than using the target.
   document.addEventListener('click',e=>{
-    if(!e.altKey || panel.classList.contains('ft-hidden')) return;
+    if(!e.altKey || tab!=='workshop' || panel.classList.contains('ft-hidden')) return;
     for(let i=0;i<instances.length;i++){
       const r=instances[i].ctn.getBoundingClientRect();
       if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){
@@ -3397,10 +3413,13 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
     store.open=open; saveStore();
     if(open) tickLogo();
   }
+  // typing a backtick into a field is left alone; sliders and tick boxes aren't typing
+  const typing=t=>!!t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) ||
+    (t.tagName==='INPUT' && !/^(range|checkbox|radio|button)$/.test(t.type)));
   document.addEventListener('keydown',e=>{
-    if(e.key!=='`' || popWin) return;
-    const t=e.target;
-    if(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if(popWin) return;
+    if(e.key==='Escape' && panel.contains(e.target)){ setOpen(false); return; }
+    if(e.key!=='`' || e.ctrlKey || e.metaKey || typing(e.target)) return;
     setOpen(panel.classList.contains('ft-hidden'));
   });
 
@@ -3623,7 +3642,7 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
   }
 
   // ---- window: float + drag, dock left/right, pop out ----
-  let popWin=null;
+  let popWin=null, closeAfterPop=false;
   function setMode(mode){
     store.mode=mode; saveStore();
     panel.classList.remove('ft-dock','ft-dock-left','ft-dock-right');
@@ -3633,6 +3652,10 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
   }
   panel.querySelector('.ft-win').addEventListener('click',e=>{
     const b=e.target.closest('button'); if(!b) return;
+    if(b.id==='ft-close'){
+      if(!popWin) return setOpen(false);
+      closeAfterPop=true; return popWin.close();
+    }
     if(b.id==='ft-pop') return popWin ? popWin.close() : popOut(e.shiftKey);
     setMode(b.getAttribute('data-mode'));
   });
@@ -3671,7 +3694,7 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
     let d;
     try{ d=w.document; d.body; }catch(e){ return false; } // window went cross-origin
     popWin=w;
-    d.title='ft debug';
+    d.title='behind the screen';
     d.querySelectorAll('#ft-debug-styles').forEach(n=>n.remove());
     d.head.appendChild(document.getElementById('ft-debug-styles').cloneNode(true));
     d.body.innerHTML='';
@@ -3689,7 +3712,7 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
       document.body.appendChild(panel);
       panel.querySelector('#ft-pop').setAttribute('aria-pressed','false');
       panel.querySelector('#ft-pop').title='Pop out into its own window (shift-click: always on top, closes on reload)';
-      setMode(store.mode); setOpen(true);
+      setMode(store.mode); setOpen(!closeAfterPop); closeAfterPop=false;
     };
     w.addEventListener('pagehide', back);
     const iv=setInterval(()=>{ if(w.closed){ clearInterval(iv); back(); } }, 500);
@@ -3701,7 +3724,7 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
     if(!popWin || popPip) return;
     try{
       const d=popWin.document;
-      d.body.innerHTML='<div style="font:12px/1.5 ui-monospace,Menlo,monospace;color:#7fa;padding:16px;">ft debug · reconnecting…<br><span style="color:#577">The panel comes back when a page with a terminal loads. Close this window to stop popping out.</span></div>';
+      d.body.innerHTML='<div style="font:12px/1.5 ui-monospace,Menlo,monospace;color:#7fa;padding:16px;">behind the screen · reconnecting…<br><span style="color:#577">The panel comes back when a page with a terminal loads. Close this window to stop popping out.</span></div>';
     }catch(e){}
   });
   function reattachPop(){
@@ -3721,8 +3744,25 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
     if(store.keep) saveStore(); else { try{ localStorage.removeItem(STORE); }catch(e){} }
   });
 
+  buildAbout(panel.querySelector('#ft-about'));
+  const tabs=panel.querySelector('#ft-tabs');
+  function setTab(name){
+    tab=name;
+    try{ localStorage.setItem(TAB_KEY,name); }catch(e){}
+    TABS.forEach(t=>{
+      panel.querySelector('#ft-'+t).hidden = t!==name;
+      tabs.querySelector('[data-tab='+t+']').setAttribute('aria-selected', String(t===name));
+    });
+    if(name==='workshop') Object.keys(inputs).forEach(k=>{ showValue(k); markPeak(k); });
+    // leaving the dials drops the "hold at pulse peak" preview
+    instances.forEach((it,i)=>{ if(it.pulsePreview) it.pulsePreview(name==='workshop' && i===currentIdx && editMode==='peak'); });
+    markSelected();
+  }
+  tabs.addEventListener('click',e=>{ const b=e.target.closest('[data-tab]'); if(b) setTab(b.getAttribute('data-tab')); });
+
   setMode(store.mode||'float');
   loadInst(0);
+  setTab(tab);
   setOpen(!!(store.keep && store.open));
   reattachPop();
 }

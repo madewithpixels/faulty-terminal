@@ -125,9 +125,11 @@ export function createLayer() {
 /** The page terminal's own settings, adjusted for playing on. */
 export function fieldOptions(page, { cellPx, coarse, allowSoftware, layer, heart }) {
   return Object.assign({}, page, {
-    layer, cellPx, squareCells: true,
+    layer, cellPx,
     // the heart forms in the field and lifts off the glass, as on the home page
     logoLift: heart, logoOrigin: 'target', logoResolve: false, gridLock: '',
+    // the field is already up when the heart forms (it arrived with the dive), and the glass keeps the page's curve
+    lift: { logoOrigin: 'target', logoFieldMs: 1, logoCurveRamp: false },
     reveal: 'instant', ripple: true, pageLoadAnimation: false, deferLoop: false, warmStart: false, rippleOriginSelector: '',
     // the cursor effect follows the ship (index.js drives it); no afterglow, no colour fringe: nothing smears
     maskText: '', overscan: false, tiltReact: false, mouseReact: true, pause: false,
