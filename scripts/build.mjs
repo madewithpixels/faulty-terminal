@@ -4,10 +4,21 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
 const version = pkg.version;
 const watch = process.argv.includes('--watch');
+// React Bits requires its copyright and permission notice in every copy, so the
+// whole licence goes into the banner of each built file.
+const reactBitsLicence = readFileSync(new URL('../LICENSE-react-bits.md', import.meta.url), 'utf8')
+  .trim()
+  .split('\n')
+  .map((line) => ` * ${line}`.trimEnd())
+  .join('\n');
 
 const banner = `/*! faulty-terminal v${version} | (c) madewithpixels
  * Derived from React Bits by David Haz (MIT + Commons Clause) — see NOTICE.md
- * Bundles ogl v${pkg.dependencies.ogl} (MIT, https://github.com/oframe/ogl)
+ * Bundles ogl v${pkg.dependencies.ogl} (Unlicense, https://github.com/oframe/ogl)
+ *
+ * React Bits licence, which covers the parts derived from it:
+ *
+${reactBitsLicence}
  */`;
 
 const shared = {
