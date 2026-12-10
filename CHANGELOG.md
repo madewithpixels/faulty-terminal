@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.18.0 — the panel as an easter egg: play tab and dev diary (branch `panel/dev-diary`)
+
+- The panel is now "behind the screen", with three tabs: **play** (ripple, heart, moods, a few safe sliders,
+  put it back), **dev diary** (`src/diary.js`) and **every dial** (the full controls, unchanged).
+- First visit opens on play; the last tab used is remembered (`localStorage` key `ft-debug-tab`).
+- Play drives every terminal on the page and saves nothing. Flicker, glitch and rolling bars are not on it, and
+  every dial carries a flashing warning. Reduced motion hides the speed slider and the heart replay.
+- Close button (×) and Escape. Backtick now works while a slider or tick box has focus.
+- The selected-terminal outline only shows on every dial, with more than one terminal.
+- No change to the field, the options or the API.
+
 ## 1.15.0 — text mask: knock an element's text out of the field (branch `feature/text-mask`)
 
 - New options, off by default: `maskText` (selector), `maskFill` (0.25), `maskDelayMs` (600), `maskInMs` (1100).
