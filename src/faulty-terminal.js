@@ -1697,13 +1697,17 @@ function createInstance(ctn, opts){
     for(let n=walk.nextNode(); n; n=walk.nextNode()){
       const st=getComputedStyle(n.parentElement);
       c.font=st.fontStyle+' '+st.fontWeight+' '+st.fontSize+' '+st.fontFamily;
+      const sw=parseFloat(st.webkitTextStrokeWidth)||0;   // a text stroke fattens the shape too
+      c.lineWidth=sw; c.strokeStyle='#fff';
       for(let i=0;i<n.length;i++){
         const ch=n.data[i];
         if(!ch.trim()) continue;
         range.setStart(n,i); range.setEnd(n,i+1);
         const r=range.getBoundingClientRect(), m=c.measureText(ch);
         const asc=m.fontBoundingBoxAscent, desc=m.fontBoundingBoxDescent;
-        c.fillText(ch, r.left, isFinite(asc) ? r.top+(r.height-asc-desc)/2+asc : r.top+r.height*0.8);
+        const y=isFinite(asc) ? r.top+(r.height-asc-desc)/2+asc : r.top+r.height*0.8;
+        c.fillText(ch, r.left, y);
+        if(sw>0) c.strokeText(ch, r.left, y);
       }
     }
     maskTex.needsUpdate=true;
