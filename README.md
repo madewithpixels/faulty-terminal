@@ -241,7 +241,12 @@ it launches (`0.82` = 82%); `aftershockDelay` adds an optional ms pause on top.
 enabled. Turn it off for a given site with
 `FaultyTerminalConfig = { debugPanel: false }`. When it is off, `?ft-debug` in
 the URL or a `data-ft-debug` attribute still brings it back on demand.
-Backtick (`` ` ``) toggles it.
+Backtick (`` ` ``) toggles it; × or Escape closes it.
+
+It is also an easter egg for visitors, so it has two tabs (v1.18.0). The one last used is remembered:
+
+- **what's this?** — a description of the controls (`src/about.js`)
+- **every dial** — the full tuning controls described below
 
 With more than one terminal on a page, **◀ ▶** switches between them. The
 selected instance is outlined on the page and named in the panel header after
