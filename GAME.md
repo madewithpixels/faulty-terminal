@@ -50,6 +50,7 @@ Played in headless Chromium without graphics hardware, at desktop, phone portrai
 - Not compared against the live `/contact-success` settings; the game inherits them at runtime, so check it there.
 - With reduced motion on, the background field holds still while the game plays on top.
 - No shared high score table or name blocklist yet.
-- Scores are not comparable across screen sizes, because the arena changes size.\n- The dive scales the page's top-level elements; a page element with its own transform animation may jump at the start or end.
+- Scores are not comparable across screen sizes, because the arena changes size.
+- The dive scales the page's top-level elements; a page element with its own transform animation may jump at the start or end.
 - iPhone Safari may not go full screen; the game fills the page.
 - `main` has moved on (v1.18.0) since the base commit, so merging needs a rebuild of `dist/`.
