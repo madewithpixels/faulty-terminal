@@ -1,4 +1,4 @@
-import { Renderer, Program, Mesh, Color, Triangle, RenderTarget } from 'ogl';
+import { Renderer, Program, Mesh, Color, Triangle, RenderTarget, Texture } from 'ogl';
 import css from './faulty-terminal.css';
 
 // ---------------------------------------------------------------------------
@@ -134,6 +134,13 @@ const DEFAULTS = {
   ...TUNING,
   scale: 2,
   gridMul: [2, 1],
+  // --- text mask (v1.15.0). Off by default. maskText = selector of an HTML
+  // element; its text is knocked out of the field. The element stays in the
+  // page (made transparent once WebGL has the shape).
+  maskText: null,
+  maskFill: 0.25,          // minimum field intensity around the text, so the shape reads
+  maskDelayMs: 600,        // pause before the text starts to lock in
+  maskInMs: 1100,          // lock-in, cell by cell (0 = there from the first frame)
   squareCells: true, // v1.13.1: rows follow the screen shape so cells are square (false = v1.13.0 grid)
   pause: false,
   tint: '#366777',
@@ -356,6 +363,7 @@ const SLIDERS = [
   ['glyphHue', 'uGlyphHue', 'glyph hue (deg)', -180, 180, 1, 'GRADE GLYPHS'],
   ['glyphSat', 'uGlyphSat', 'glyph saturation', 0.0, 2.0, 0.01, 'GRADE GLYPHS'],
   ['glyphBright', 'uGlyphBright', 'glyph lightness', 0.0, 2.0, 0.01, 'GRADE GLYPHS'],
+  ['maskFill', 'uMaskFill', 'fill around text', 0.0, 0.8, 0.01, 'TEXT MASK'],
 ];
 const SELECT_OPTIONS = {
   blendMode: ['screen','add','overlay','soft'],
@@ -836,6 +844,17 @@ gl_FragColor = vec4(col, 1.0);
 // them. With every new option off the program is built from fragmentShader
 // unchanged, character for character, so the frames are v1.10.1's.
 // ---------------------------------------------------------------------------
+// v1.15.0 text mask. textAt() is 1 for a cell that belongs to the text; cells
+// join one by one as uMaskIn goes 0→1.
+const MASK_GLSL = `uniform sampler2D tText;
+uniform float uMaskIn;
+uniform float uMaskFill;
+float textAt(vec2 s){
+vec2 g = uGridMul * 15.0;
+float h = hash21(s * 53.1 + vec2(2.9, 8.3));
+return step(0.5, texture2D(tText, (s + 0.5 / g) / uScale).a) * step(h * 0.999 + 0.0005, uMaskIn);
+}
+`;
 const LOGO_UNIFORMS = `uniform float uLogoOn;
 uniform float uLogoP;
 uniform float uLogoD;
@@ -1063,6 +1082,14 @@ function buildFragmentShader(f){
       'loadFactor = mix(1.0, smoothstep(-0.05 - buildHash * 0.35, 0.25, edge), uRippleGate);');
     s = spliceShader(s, 'if(uMwpReveal >= 0.999) return 1.0;',
       'if(uMwpReveal >= 0.999 || uRippleGate < 0.5) return 1.0;');
+  }
+  if(f.mask){
+    s = spliceShader(s, 'float digit(vec2 p){\n', MASK_GLSL + 'float digit(vec2 p){\n');
+    s = spliceShader(s, 'float charPixel = mwpDecodedBit(charIdx, i + 2.0, j + 2.0, s, cellHash, stampW);',
+      'float tm = textAt(s);\nintensity = mix(max(intensity, uMaskFill * (0.7 + 0.6 * cellHash) * loadFactor), 0.0, tm);\nshowChar *= 1.0 - tm;\nfloat charPixel = mwpDecodedBit(charIdx, i + 2.0, j + 2.0, s, cellHash, stampW);');
+    // no letters inside the text
+    s = spliceShader(s, 'float scEff = clamp(sc + step(0.05, stamp.w), 0.0, 1.0);',
+      'float scEff = clamp(sc + step(0.05, stamp.w), 0.0, 1.0) * (1.0 - textAt(s_c));');
   }
   if(f.logo){
     s = spliceShader(s, '\nvoid main(){\n', LOGO_GLSL + 'void main(){\n');
@@ -1374,6 +1401,17 @@ function createInstance(ctn, opts){
     uDegEnv:{value:0}, uDegPh:{value:0}, uDegPur:{value:opts.degaussPurity??0.6},
   });
   if(overscanOn) featureUniforms.uOverscan = {value:1};
+  const maskOn = !!opts.maskText;
+  let maskCanvas=null, maskTex=null, maskEl=null, maskStart=-1, maskShown=false;
+  if(maskOn){
+    maskCanvas=document.createElement('canvas');
+    maskTex=new Texture(gl,{image:maskCanvas, generateMipmaps:false, premultiplyAlpha:false});
+    Object.assign(featureUniforms, {
+      tText:{value:maskTex},
+      uMaskIn:{value:(reducedMotion || !(Number(opts.maskInMs)>0)) ? 1 : 0},
+      uMaskFill:{value:Number(opts.maskFill)||0},
+    });
+  }
   if(logoOn) Object.assign(featureUniforms, {
     uLogoOn:{value:0},
     uLogoP:{value:0},
@@ -1390,7 +1428,7 @@ function createInstance(ctn, opts){
   });
   const program = new Program(gl,{
     vertex: vertexShader,
-    fragment: buildFragmentShader({ grid: gridOn, gate: gateOn, logo: logoOn, lift: liftOn, overscan: overscanOn }),
+    fragment: buildFragmentShader({ grid: gridOn, gate: gateOn, logo: logoOn, lift: liftOn, overscan: overscanOn, mask: maskOn }),
     uniforms: {
       iTime:{value:0},
       iResolution:{value:new Color(1,1,1)},
@@ -1637,6 +1675,53 @@ function createInstance(ctn, opts){
     }
     applySize();
   }
+  // Text mask: redraw the element's characters where they sit, in canvas-uv
+  // space (so the barrel curves them along with the field).
+  function maskDraw(){
+    if(!maskOn) return;
+    if(!maskEl || !maskEl.isConnected){
+      maskEl=safeQuery(opts.maskText);
+      if(maskEl && maskRO) maskRO.observe(maskEl);
+    }
+    if(!maskEl) return;
+    const cr=ctn.getBoundingClientRect();
+    if(cr.width<1 || cr.height<1) return;
+    const S=overscanOn ? osScale : 1;
+    maskCanvas.width=Math.min(2048, Math.ceil(cr.width*S));
+    maskCanvas.height=Math.min(2048, Math.ceil(cr.height*S));
+    const c=maskCanvas.getContext('2d');
+    c.scale(maskCanvas.width/(cr.width*S), maskCanvas.height/(cr.height*S));
+    c.translate((S-1)*cr.width/2 - cr.left, (S-1)*cr.height/2 - cr.top);
+    c.fillStyle='#fff'; c.textBaseline='alphabetic';
+    const walk=document.createTreeWalker(maskEl, NodeFilter.SHOW_TEXT), range=document.createRange();
+    for(let n=walk.nextNode(); n; n=walk.nextNode()){
+      const st=getComputedStyle(n.parentElement);
+      c.font=st.fontStyle+' '+st.fontWeight+' '+st.fontSize+' '+st.fontFamily;
+      for(let i=0;i<n.length;i++){
+        const ch=n.data[i];
+        if(!ch.trim()) continue;
+        range.setStart(n,i); range.setEnd(n,i+1);
+        const r=range.getBoundingClientRect(), m=c.measureText(ch);
+        const asc=m.fontBoundingBoxAscent, desc=m.fontBoundingBoxDescent;
+        c.fillText(ch, r.left, isFinite(asc) ? r.top+(r.height-asc-desc)/2+asc : r.top+r.height*0.8);
+      }
+    }
+    maskTex.needsUpdate=true;
+    maskHide(true);
+  }
+  // transparent rather than hidden: screen readers still get the text
+  function maskHide(on){
+    if(!maskEl || on===maskShown) return;
+    maskShown=on;
+    maskEl.style.color=on?'transparent':'';
+    maskEl.style.webkitTextFillColor=on?'transparent':'';
+  }
+  function maskStep(t){
+    const u=program.uniforms.uMaskIn;
+    if(u.value>=1) return;
+    if(maskStart<0) maskStart=t;
+    u.value=clamp((t-maskStart-(Number(opts.maskDelayMs)||0))/Math.max(1,Number(opts.maskInMs)), 0, 1);
+  }
   function resize(){
     renderScale=targetScaleForSize(ctn.offsetWidth,ctn.offsetHeight);
     if(warmActive) renderScale=Math.min(renderScale,warmScale());
@@ -1644,6 +1729,7 @@ function createInstance(ctn, opts){
     applySize();
     if(gridOn) relayout();
     if(liftOn && LIFT.S) liftLayout();
+    maskDraw();
   }
   // gridLock: square cells of gridLockCellPx CSS px on screen, a cell edge on
   // (element left, element top − logo gap). Accounts for the tilt transform's
@@ -1692,6 +1778,7 @@ function createInstance(ctn, opts){
   }
   const gridRO = gridOn ? new ResizeObserver(()=>relayout()) : null;
   if(gridRO && gridEl) gridRO.observe(gridEl);
+  const maskRO = maskOn ? new ResizeObserver(()=>maskDraw()) : null;
   new ResizeObserver(resize).observe(ctn);
   resize();
   if(opts.mouseReact){
@@ -2469,6 +2556,7 @@ function createInstance(ctn, opts){
     lastFrame=t;
     autoTune(t);
     if(!opts.pause) program.uniforms.iTime.value=(t*0.001+timeOffset)*opts.timeScale;
+    if(maskOn) maskStep(t);
     if(opts.ripple && rippleTriggered){
       const rawRp=Math.min((t-rippleStartTime)/rippleDurationRef,1.0);
       const rp=rippleEaseFn(rawRp);
@@ -2595,6 +2683,11 @@ function createInstance(ctn, opts){
   });
   ctn.appendChild(gl.canvas);
   start();
+  if(maskOn){
+    if(document.fonts) document.fonts.ready.then(()=>maskDraw());
+    addEventListener('load', maskDraw);
+    gl.canvas.addEventListener('webglcontextlost', ()=>maskHide(false));
+  }
   const unifMap = Object.fromEntries(
     SLIDERS.filter(d=>d[1]).map(d=>[d[0],d[1]])
   );

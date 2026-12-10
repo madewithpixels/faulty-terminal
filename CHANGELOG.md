@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.0 — text mask: knock an element's text out of the field (branch `feature/text-mask`)
+
+- New options, off by default: `maskText` (selector), `maskFill` (0.25), `maskDelayMs` (600), `maskInMs` (1100).
+  Panel slider: TEXT MASK → fill around text.
+- The shape is drawn from the element's own characters, font and position. The element is made transparent only
+  once WebGL has the shape, so the static fallback still shows the text.
+- With `maskText` unset the shader is built without any mask code.
+
 ## 1.14.1 — retuned lift-resolve defaults
 
 - `LIFT_DEFAULTS`: `logoPinMs` 1300 → 1870, `logoTravelMs` 350 → 190, `logoDepth` 0.17 → 0.29,
