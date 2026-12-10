@@ -1270,7 +1270,7 @@ function createStaticInstance(ctn, opts, reason, bg, repaint){
     ctn, opts, static: true, hasRipple: false,
     setParam(key, val){ opts[key] = val; if(GRADE_UNIFORMS[key] && repaint) repaint(); },
     getParam(key){ return opts[key]; },
-    retrigger(){},
+    retrigger(){}, suspend(){}, resume(){}, destroy(){},
     ready: null,
     // v1.11.0 API: no-ops. resolveLogo still resolves and fires its event so a
     // site timeline waiting on it carries on (with its HTML logo showing).
@@ -1435,9 +1435,14 @@ function createInstance(ctn, opts){
     uDegDecay:{value:opts.degaussDecay},
     uSlotScale:{value:opts.logoSlot},
   });
+  // A layer draws inside the terminal itself (the hidden game): it may add to
+  // the shader and its uniforms, and is called before each frame.
+  const layer = opts.layer || null;
+  if(layer) Object.assign(featureUniforms, layer.uniforms(gl, { Texture }));
+  const fragment = buildFragmentShader({ grid: gridOn, gate: gateOn, logo: logoOn, lift: liftOn, overscan: overscanOn, mask: maskOn });
   const program = new Program(gl,{
     vertex: vertexShader,
-    fragment: buildFragmentShader({ grid: gridOn, gate: gateOn, logo: logoOn, lift: liftOn, overscan: overscanOn, mask: maskOn }),
+    fragment: layer ? layer.fragment(fragment, spliceShader) : fragment,
     uniforms: {
       iTime:{value:0},
       iResolution:{value:new Color(1,1,1)},
@@ -2647,6 +2652,7 @@ function createInstance(ctn, opts){
         : (bloom!==1 ? `scale(${bloom.toFixed(4)})` : '');
       if(tf!==lastTf){ lastTf=tf; gl.canvas.style.transform=tf; }
     }
+    if(layer) layer.frame(program);
     // The grade (and the phosphor) need the finished frame in a texture.
     program.uniforms.uMaskOut.value = gradeOn ? 1 : 0;
     if(!(phosphorOnRef && phosphorRef>0.5) && gradeOn){
@@ -2792,6 +2798,7 @@ function createInstance(ctn, opts){
     relayout, setFieldProgress, setLogoProgress, setDegaussProgress, setLogoVisible, resolveLogo,
     holdFullScale, reducedMotion, logoTimeline, liftTimeline,
     suspend(){ suspended=true; stop(); }, resume(){ if(suspended){ suspended=false; start(); } },
+    destroy(){ suspended=true; stop(); const lose=gl.getExtension('WEBGL_lose_context'); if(lose) lose.loseContext(); gl.canvas.remove(); },
     pulsePreview, setPulsePeak, getPulsePeak, get overscanScale(){ return overscanOn ? osScale : 0; },
     get pulseLevel(){ return PULSE.k; },
     get cellSize(){ return resolveCellPx(); } };
@@ -3907,7 +3914,12 @@ function retrigger(target){
   const el = typeof target === 'string' ? document.querySelector(target) : target;
   instances.filter(i => i.ctn === el).forEach(i => i.retrigger());
 }
-const API = { version: VERSION, init, retrigger, instances, defaults: DEFAULTS, tuning: TUNING };
+/** One instance with exactly these options, outside init() and the debug panel. */
+function mount(ctn, options){
+  injectStyle();
+  return createInstance(ctn, Object.assign({}, DEFAULTS, options));
+}
+const API = { version: VERSION, init, retrigger, mount, instances, defaults: DEFAULTS, tuning: TUNING };
 if(typeof window !== 'undefined'){
   window.FaultyTerminal = Object.assign(window.FaultyTerminal || {}, API);
 }

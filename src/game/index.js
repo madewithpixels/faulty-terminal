@@ -2,9 +2,9 @@
    fetched only when the launcher asks for it. */
 import { createGame, resizeGame, stepGame } from './sim.js';
 import { createWarp } from './warp.js';
-import { createDots, textWidth } from './dots.js';
+import { createCells, textWidth, bigWidth } from './cells.js';
+import { createLayer, fieldOptions, UNIT } from './field.js';
 import { drawGame } from './draw.js';
-import { createRenderer } from './render.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createLocalScores, qualifies, SIZE } from './scores.js';
@@ -13,7 +13,6 @@ import css from './game.css';
 const TITLE = 'SEGFAULT';
 const STEP = 1 / 60;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-const SOFTWARE_GL = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
 const hex = (v, fallback) => {
   let s = String(v || '').trim().replace('#', '');
@@ -26,14 +25,15 @@ const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 function palette() {
   const css = getComputedStyle(document.documentElement);
   const v = (name, fallback) => hex(css.getPropertyValue(name), fallback);
-  const tuning = (window.FaultyTerminal && window.FaultyTerminal.tuning) || {};
+  const bg = v('--slate', '#2b464e');
   return {
     raspberry: v('--raspberry', '#E84F5C'),
     coral: v('--coral', '#F28745'),
     teal: v('--teal', '#3DC096'),
     white: [233, 244, 240],
-    bg: v('--slate', '#2b464e'),
-    tint: hex(tuning.tint, '#366777'),
+    bg,
+    knock: mix(bg, [0, 0, 0], 0.45),      // the surround that lifts headings off the field
+    void: mix(bg, [0, 0, 0], 0.88),       // inside a black hole
   };
 }
 
@@ -62,7 +62,7 @@ export function open(options = {}) {
     return n;
   };
 
-  const canvas = el('canvas', 'ftg-canvas');
+  const screen = el('div', 'ftg-field');
   const live = el('div', 'ftg-live');
   live.setAttribute('aria-live', 'polite');
   const probe = el('div', 'ftg-probe');
@@ -77,13 +77,6 @@ export function open(options = {}) {
   const prevFocus = document.activeElement;
   const prevOverflow = document.documentElement.style.overflow;
   document.documentElement.style.overflow = 'hidden';
-
-  const renderer = createRenderer(canvas);
-  let software = false;
-  if (renderer) {
-    const gl = renderer.gl, ext = gl.getExtension('WEBGL_debug_renderer_info');
-    software = SOFTWARE_GL.test(String(gl.getParameter(gl.RENDERER)) + (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ''));
-  }
 
   let muted = false;
   try { muted = localStorage.getItem('ft-game-muted') === '1'; } catch (_) { /* blocked */ }
@@ -100,7 +93,7 @@ export function open(options = {}) {
     removeEventListener('blur', onBlur);
     if (input) input.destroy();
     audio.destroy();
-    if (renderer) renderer.destroy();
+    if (term) term.destroy();
     if (document.fullscreenElement === host) document.exitFullscreen().catch(() => {});
     host.remove();
     document.documentElement.style.overflow = prevOverflow;
@@ -108,10 +101,24 @@ export function open(options = {}) {
     if (options.onClose) options.onClose();
   }
 
-  let raf = 0, input = null, onHide = null, onFullscreen = null, onBlur = null, layout = null;
+  let raf = 0, input = null, onHide = null, onFullscreen = null, onBlur = null, layout = null, term = null;
   current = { close };
 
-  if (!renderer || (software && !options.allowSoftware)) {
+  const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+  const cellSize = () => Math.max(7, Math.min(12, Math.min(host.clientWidth, host.clientHeight) / 65));
+
+  // the page's own terminal settings, so the game looks like the page it came from
+  const FT = window.FaultyTerminal;
+  const page = FT && ((FT.instances.find((i) => !i.static) || FT.instances[0] || {}).opts || FT.defaults);
+  const layer = createLayer();
+  let cellPx = cellSize();
+  if (FT && FT.mount) {
+    try { term = FT.mount(screen, fieldOptions(page, { cellPx, coarse, calm, allowSoftware: options.allowSoftware, layer })); }
+    catch (e) { console.error('[ft-game]', e); }
+  }
+
+  if (!term || term.static) {
     const msg = el('p', 'ftg-msg', 'This one needs graphics hardware, and this browser is not offering it. Press Escape or ✕ to go back.');
     msg.setAttribute('role', 'alert');
     const esc = (e) => { if (e.key === 'Escape') close(); };
@@ -121,15 +128,11 @@ export function open(options = {}) {
   }
 
   const cols = palette();
-  const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
-  renderer.setLook({ bg: cols.bg.map((v) => v / 255), tint: cols.tint.map((v) => v / 255), curve: calm ? 0.03 : 0.045, calm });
   const scores = options.scores || createLocalScores();
 
-  let W = 0, H = 0, pitch = 5, dots = null, warp = null, game = null, safe = { t: 0, l: 0, r: 0, b: 0 };
+  let W = 0, H = 0, rows = 0, curve = Number(term.opts.curvature) || 0, cells = null, warp = null, game = null, safe = { t: 0, l: 0, r: 0, b: 0 };
   let state = 'title', since = 0, clock = 0, acc = 0, last = 0;
   let table = [], placed = -1, initials = [0, 0, 0], slot = 0, saving = false, lastScore = 0;
-  let dpr = Math.min(devicePixelRatio || 1, 2), frames = 0, frameTime = 0;
 
   const say = (t) => { live.textContent = t; };
   const pauseBtn = button(bar, 'ftg-btn', '❚❚', 'Pause', () => act('pause'));
@@ -153,10 +156,10 @@ export function open(options = {}) {
   }
 
   function start() {
-    game = createGame(W, H);
-    warp = createWarp(W, H, calm ? 0.35 : 1);
-    dots.data.fill(0);
-    for (let i = 3; i < dots.data.length; i += 4) dots.data[i] = 255;
+    game = createGame(W * UNIT, H * UNIT);
+    warp = createWarp(W * UNIT, H * UNIT, calm ? 0.35 : 1);
+    cells.data.fill(0);
+    term.retrigger();                       // the field sweeps in, as it does on the page
     audio.resume();
     audio.play('start');
     setState('play');
@@ -185,13 +188,15 @@ export function open(options = {}) {
   const turn = (n) => { initials[slot] = (initials[slot] + n + 26) % 26; audio.play('tick'); say(LETTERS[initials[slot]]); };
 
   function slotRects() {
-    const w = 17, x0 = Math.round((W - w * 3) / 2), y = Math.round(H * (H < 125 ? 0.4 : 0.46));
+    const w = 8, x0 = Math.round((W - w * 3 + 3) / 2), y = Math.round(H * 0.44);
     return [0, 1, 2].map((i) => ({ x: x0 + i * w, y, w }));
   }
 
-  function tapDot(e) {          // screen point -> dot position, undoing the curve roughly
+  function tapCell(e) {         // screen point -> terminal cell, following the glass curve
     const r = host.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
+    let x = ((e.clientX - r.left) / r.width) * 2 - 1, y = ((e.clientY - r.top) / r.height) * 2 - 1;
+    const k = 1 + curve * (x * x + y * y);
+    return { x: ((x * k + 1) / 2) * W, y: ((y * k + 1) / 2) * rows };
   }
 
   function act(name, e) {
@@ -222,73 +227,71 @@ export function open(options = {}) {
       else if (name === 'right') slot = Math.min(2, slot + 1);
       else if (name === 'confirm') { if (slot < 2) slot++; else saveInitials(); }
       else if (tap) {
-        const p = tapDot(e), rects = slotRects(), y = rects[0].y;
-        const hit = rects.findIndex((s) => p.x >= s.x - 1 && p.x < s.x + s.w - 1);
-        if (hit >= 0 && p.y > y - 18 && p.y < y + 30) { slot = hit; turn(p.y < y + 7 ? 1 : -1); }
-        else if (p.y >= y + (H < 125 ? 27 : 34) && p.y < y + (H < 125 ? 49 : 56)) saveInitials();
+        const p = tapCell(e), rects = slotRects(), y = rects[0].y;
+        const hit = rects.findIndex((s) => p.x >= s.x - 1.5 && p.x < s.x + s.w - 1.5);
+        if (hit >= 0 && p.y > y - 7 && p.y < y + 12) { slot = hit; turn(p.y < y + 2.5 ? 1 : -1); }
+        else if (p.y >= y + 12 && p.y < y + 24) saveInitials();
       }
     }
   }
 
-  const centred = (str, y, c, scale = 1, k = 1) => dots.text(str, (W - textWidth(str, scale)) / 2, y, c, scale, k);
+  const centred = (str, y, c, k = 1) => cells.text(str, (W - textWidth(str)) / 2, y, c, k);
 
   function hud() {
-    const x = 6 + safe.l, y = 5 + safe.t;
-    dots.text(String(game.score), x, y, cols.white, 1, 0.95);
-    dots.text('x' + game.mult, x, y + 8, cols.coral, 1, 0.9);
-    for (let i = 0; i < Math.min(game.lives, 6); i++) dots.heart(x + 4 + i * 11, y + 20, cols, 1, 0.8);
-    for (let i = 0; i < Math.min(game.bombs, 6); i++) {
-      const bx = x + 4 + i * 7, by = y + 30;
-      dots.line(bx - 2, by, bx + 2, by, cols.coral); dots.line(bx, by - 2, bx, by + 2, cols.coral);
-    }
+    const x = Math.round(4 + safe.l), y = Math.round(3 + safe.t);
+    cells.text(String(game.score), x, y, cols.white);
+    cells.text('*' + game.mult, x, y + 3, cols.coral);
+    for (let i = 0; i < Math.min(game.lives, 6); i++) cells.heart(x + 2 + i * 6, y + 8, cols, { small: true, k: 0.85 });
+    for (let i = 0; i < Math.min(game.bombs, 6); i++) cells.text('+', x + i * 3, y + 11, cols.coral);
   }
 
   function screens() {
-    const big = textWidth(TITLE, 2) + 6 <= W ? 2 : 1;
-    const mid = Math.round(H / 2);
-    const short = H < 125;        // a phone on its side
+    const short = rows < 62;      // a phone on its side
+    const scale = !short && bigWidth(TITLE, 2) + 8 <= W ? 2 : 1;
+    const mid = Math.round(rows / 2);
     if (state === 'title') {
       const keys = coarse ? ['LEFT SIDE MOVES', 'RIGHT SIDE FIRES'] : ['WASD MOVE', 'ARROWS FIRE', 'SPACE BOMB'];
-      const gift = W >= textWidth('A PRESENT FOR GETTING IN TOUCH') + 8 ? ['A PRESENT FOR GETTING IN TOUCH'] : ['A PRESENT FOR', 'GETTING IN TOUCH'];
-      let y = short ? Math.round((H - 78) / 2) : mid - 51;
-      dots.heart(W / 2, y + (short ? 4 : 11), cols, short ? 1 : 3);
-      y += short ? 12 : 33;
-      centred(TITLE, y, cols.white, big);
-      y += short ? 15 : 18;
-      for (const line of gift) { centred(line, y, cols.teal); y += 8; }
-      y += short ? 3 : 6;
-      for (const line of keys) { centred(line, y, cols.coral); y += 8; }
-      y += short ? 4 : 14;
-      centred(coarse ? 'TAP TO START' : 'PRESS ENTER', y, cols.white, 1, Math.floor(clock * 2) % 2 ? 0.55 : 1);
+      const gift = W >= textWidth('A PRESENT FOR GETTING IN TOUCH') + 6 ? ['A PRESENT FOR GETTING IN TOUCH'] : ['A PRESENT FOR', 'GETTING IN TOUCH'];
+      const height = 9 + 5 * scale + 3 + gift.length * 3 + 1 + keys.length * 3 + 4;
+      let y = Math.max(1, Math.round((rows - height) / 2));
+      cells.heart(W / 2, y + 4, cols);
+      y += 10;
+      cells.big(TITLE, (W - bigWidth(TITLE, scale)) / 2, y, cols.white, scale, cols.knock);
+      y += 5 * scale + 2;
+      for (const line of gift) { centred(line, y, cols.teal); y += 3; }
+      y += 1;
+      for (const line of keys) { centred(line, y, cols.coral); y += 3; }
+      centred(coarse ? 'TAP TO START' : 'PRESS ENTER', y + 1, cols.white, Math.floor(clock * 2) % 2 ? 0.55 : 1);
     } else if (state === 'pause') {
-      centred('PAUSED', mid - 8, cols.white, big);
-      centred(coarse ? 'TAP TO RESUME' : 'ENTER TO RESUME', mid + 10, cols.teal);
+      cells.big('PAUSED', (W - bigWidth('PAUSED', scale)) / 2, mid - 8, cols.white, scale, cols.knock);
+      centred(coarse ? 'TAP TO RESUME' : 'ENTER TO RESUME', mid + 5, cols.white);
     } else if (state === 'over') {
-      centred('GAME OVER', mid - 14, cols.raspberry, big);
-      centred(String(lastScore), mid + 4, cols.white, big);
-      if (since > 1) centred(coarse ? 'TAP TO GO ON' : 'PRESS ENTER', mid + 22, cols.teal);
+      const s = bigWidth('GAME OVER') * 2 + 6 <= W ? 2 : 1;
+      cells.big('GAME OVER', (W - bigWidth('GAME OVER', s)) / 2, mid - 6 * s, cols.white, s, cols.knock);
+      centred(String(lastScore), mid + 2, cols.white);
+      if (since > 1) centred(coarse ? 'TAP TO GO ON' : 'PRESS ENTER', mid + 8, cols.teal);
     } else if (state === 'entry') {
       const rects = slotRects(), y = rects[0].y;
-      centred(String(lastScore), y - (short ? 33 : 36), cols.white, big);
-      centred('YOUR INITIALS', y - (short ? 20 : 22), cols.teal);
+      centred(String(lastScore), y - 12, cols.white);
+      centred('YOUR INITIALS', y - 8, cols.teal);
       rects.forEach((s, i) => {
         const on = i === slot;
-        dots.text('^', s.x + 5, y - 9, cols.coral, 1, on ? 1 : 0.5);
-        dots.text(LETTERS[initials[i]], s.x + 2, y, on ? cols.white : cols.teal, 2);
-        dots.text('v', s.x + 5, y + 12, cols.coral, 1, on ? 1 : 0.5);
-        if (on) dots.line(s.x + 2, y + 20, s.x + 11, y + 20, cols.raspberry);
+        for (let by = y - 1; by < y + 6; by++) for (let bx = s.x - 1; bx < s.x + 6; bx++) cells.fill(bx, by, cols.void);
+        cells.text('^', s.x + 1.5, y - 4, cols.coral, on ? 1 : 0.5);
+        cells.big(LETTERS[initials[i]], s.x, y, on ? cols.white : cols.teal);
+        cells.text('_', s.x + 1.5, y + 7, cols.coral, on ? 1 : 0.5);
+        if (on) cells.line(s.x, y + 10, s.x + 4, y + 10, cols.raspberry);
       });
-      const by = y + (short ? 32 : 40);
-      centred('SAVE', by, cols.white, big);
+      centred('SAVE', y + 14, cols.white);
     } else if (state === 'table') {
-      const top = short ? Math.round(3 + safe.t) : Math.max(26 + safe.t, mid - 46);
+      const gap = short ? 3 : 4;
+      const top = Math.max(2, Math.round((rows - (SIZE + 2) * gap) / 2));
       centred('HIGH SCORES', top, cols.white);
-      if (!table.length) centred('NONE YET', top + 16, cols.teal);
+      if (!table.length) centred('NONE YET', top + gap * 2, cols.teal);
       table.slice(0, SIZE).forEach((e, i) => {
-        const row = `${i + 1}. ${e.name} ${String(e.score).padStart(7, ' ')}`;
-        centred(row, top + (short ? 10 : 14) + i * 8, i === placed ? cols.white : mix(cols.teal, cols.bg, 0.1), 1);
+        centred(`${i + 1}. ${e.name} ${String(e.score).padStart(7, ' ')}`, top + (i + 1) * gap + 1, i === placed ? cols.white : cols.teal);
       });
-      if (since > 0.8) centred(coarse ? 'TAP TO PLAY' : 'ENTER TO PLAY', top + (short ? 12 : 22) + SIZE * 8, cols.coral);
+      if (since > 0.8) centred(coarse ? 'TAP TO PLAY' : 'ENTER TO PLAY', top + (SIZE + 1) * gap + 2, cols.coral);
     }
   }
 
@@ -329,19 +332,24 @@ export function open(options = {}) {
       audio.drone(0);
     }
     // the idle screens get a slow ripple, so the grid is never quite still
-    if (state !== 'play' && !calm && Math.floor(clock / STEP) % 150 === 0) warp.impulse(Math.random() * W, Math.random() * H, 30, 45);
+    if (state !== 'play' && !calm && Math.floor(clock / STEP) % 150 === 0) warp.impulse(Math.random() * W * UNIT, Math.random() * H * UNIT, 30, 45);
     warp.step(STEP);
   }
 
+  let painted = 0;
   function paint() {
-    dots.fade(state === 'pause' ? 0.5 : calm ? 0.35 : 0.62);
+    // trails decay by time, not by frame, so a slow device doesn't smear
+    const now = performance.now();
+    const frames = Math.min(8, Math.max(1, (now - painted) / (STEP * 1000)));
+    painted = now;
+    cells.fade(Math.pow(state === 'pause' ? 0.5 : calm ? 0.3 : 0.55, frames));
     if (game && (state === 'play' || state === 'pause' || (state === 'over' && since < 1))) {
-      if (state !== 'pause') { drawGame(dots, game, cols, clock, calm); hud(); }
-      else hud();
+      if (state !== 'pause') drawGame(cells, game, cols, clock, calm);
+      hud();
     }
     screens();
-    if (game && (state === 'play' || state === 'pause')) for (const h of game.holes) if (h.warm <= 0) warp.darken(h.x, h.y, h.r * 2.1);
-    renderer.draw(dots, warp, calm ? 0 : clock);
+    // the field is at full strength between games and steps back during one
+    layer.set({ cells, warp, rows, field: state === 'play' ? 0.55 : state === 'title' || state === 'over' ? 1 : 0.7 });
   }
 
   function frame(now) {
@@ -351,41 +359,32 @@ export function open(options = {}) {
     input.poll();
     if (!current) return;
     acc += dt;
-    if (acc < STEP * 0.5) return;          // 120 Hz screens still draw at 60
+    if (acc < STEP * 0.5) return;          // 120 Hz screens still step at 60
     let n = 0;
     while (acc >= STEP * 0.5 && n < 5) { tick(); acc -= STEP; n++; }
     paint();
-    // a device that cannot hold the rate gets a lower canvas resolution, once or twice
-    frames++; frameTime += dt;
-    if (frameTime >= 2.5) {
-      if (state === 'play' && frames / frameTime < 48 && dpr > 1) { dpr = Math.max(1, dpr - 0.5); size(); }
-      frames = 0; frameTime = 0;
-    }
-  }
-
-  function size() {
-    canvas.width = Math.round(host.clientWidth * dpr);
-    canvas.height = Math.round(host.clientHeight * dpr);
   }
 
   layout = () => {
-    const cw = Math.max(1, host.clientWidth), ch = Math.max(1, host.clientHeight), small = Math.min(cw, ch);
-    pitch = Math.max(3.6, Math.min(6, 3.9 + ((small - 390) / 510) * 1.4));
-    const w = Math.round(cw / pitch), h = Math.round(ch / pitch);
-    size();
+    const cw = Math.max(1, host.clientWidth), ch = Math.max(1, host.clientHeight);
+    const px = cellSize();
+    if (px !== cellPx) { cellPx = px; term.setParam('cellPx', px); }
     const cs = getComputedStyle(probe);
-    safe = { t: parseFloat(cs.paddingTop) / pitch || 0, r: parseFloat(cs.paddingRight) / pitch || 0, b: parseFloat(cs.paddingBottom) / pitch || 0, l: parseFloat(cs.paddingLeft) / pitch || 0 };
+    safe = { t: parseFloat(cs.paddingTop) / px || 0, r: parseFloat(cs.paddingRight) / px || 0, b: parseFloat(cs.paddingBottom) / px || 0, l: parseFloat(cs.paddingLeft) / px || 0 };
+    rows = ch / px;
+    const w = Math.floor(cw / px), h = Math.floor(rows);
     if (w === W && h === H) return;
     W = w; H = h;
-    dots = createDots(W, H);
-    warp = createWarp(W, H, calm ? 0.35 : 1);
-    if (game) resizeGame(game, W, H);
+    cells = createCells(W, H);
+    warp = createWarp(W * UNIT, H * UNIT, calm ? 0.35 : 1);
+    if (game) resizeGame(game, W * UNIT, H * UNIT);
     if (input) input.reset();
   };
 
   input = createInput(host, act);
   layout();
   setState('title');
+  term.retrigger();
   scores.list().then((l) => { table = l; });
 
   onHide = () => { if (document.hidden) { if (state === 'play') act('pause'); audio.drone(0); } last = 0; };
@@ -395,7 +394,7 @@ export function open(options = {}) {
   addEventListener('blur', onBlur);
   document.addEventListener('visibilitychange', onHide);
   document.addEventListener('fullscreenchange', onFullscreen);
-  canvas.addEventListener('webglcontextlost', () => close());
+  screen.addEventListener('webglcontextlost', () => close(), true);
   host.addEventListener('contextmenu', (e) => e.preventDefault());
 
   host.focus({ preventScroll: true });
@@ -406,7 +405,8 @@ export function open(options = {}) {
     get state() { return state; },
     get game() { return game; },
     get warp() { return warp; },
-    get size() { return { w: W, h: H, pitch, dpr }; },
+    get size() { return { w: W, h: H, cellPx, rows }; },
+    get field() { return term; },
   }));
   return current;
 }
