@@ -485,6 +485,9 @@ export function open(options = {}) {
 
   input = createInput(host, act);
   host.dataset.state = 'dive';
+  bombBtn.hidden = true; pauseBtn.hidden = true;
+  // the deeper terminal shows its field from the first frame of the dive (the lift would otherwise hold it back)
+  if (term.setFieldProgress) term.setFieldProgress(1);
   scores.list().then((l) => { table = l; });
 
   onHide = () => { if (document.hidden) { if (state === 'play') act('pause'); audio.drone(0); } last = 0; };
