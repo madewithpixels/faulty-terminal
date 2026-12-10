@@ -243,10 +243,9 @@ enabled. Turn it off for a given site with
 the URL or a `data-ft-debug` attribute still brings it back on demand.
 Backtick (`` ` ``) toggles it; × or Escape closes it.
 
-It is also an easter egg for visitors, so it has three tabs (v1.18.0). The one last used is remembered:
+It is also an easter egg for visitors, so it has two tabs (v1.18.0). The one last used is remembered:
 
-- **play** — send a ripple, rebuild the heart, moods and a few sliders. Nothing is saved
-- **dev diary** — entries from `src/diary.js`, newest first. Add yours at the top
+- **what's this?** — a description of the controls (`src/about.js`)
 - **every dial** — the full tuning controls described below
 
 With more than one terminal on a page, **◀ ▶** switches between them. The

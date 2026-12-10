@@ -1,5 +1,5 @@
 import { Renderer, Program, Mesh, Color, Triangle, RenderTarget, Texture } from 'ogl';
-import { buildVisitorViews, VISITOR_CSS } from './visitor.js';
+import { buildAbout, ABOUT_CSS } from './about.js';
 import css from './faulty-terminal.css';
 
 // ---------------------------------------------------------------------------
@@ -2945,7 +2945,7 @@ function buildDebugPanel(instances){
   if(!document.getElementById('ft-debug-styles')){
     const s=document.createElement('style');
     s.id='ft-debug-styles';
-    s.textContent=VISITOR_CSS+`
+    s.textContent=ABOUT_CSS+`
 #ft-debug{position:fixed;top:16px;right:16px;z-index:99999;width:340px;max-width:calc(100vw - 32px);max-height:88vh;
 display:flex;flex-direction:column;background:rgba(8,12,16,0.93);color:#ccc;
 font:11px/1.5 monospace;border:1px solid #2a3a40;border-radius:8px;
@@ -3056,7 +3056,7 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
   const panel=document.createElement('div');
   panel.id='ft-debug';
   panel.setAttribute('role','dialog');
-  panel.setAttribute('aria-label','Behind the screen: background controls and dev diary');
+  panel.setAttribute('aria-label','Behind the screen: background controls');
   document.body.appendChild(panel);
   panel.innerHTML=`
 <div id="ft-dbh"><b>👾 behind the screen</b><span class="ft-win">
@@ -3064,13 +3064,11 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
 <button data-mode="right" title="Dock right">◨</button><button id="ft-pop" title="Pop out into its own window">⧉</button>
 <button id="ft-close" title="Close" aria-label="Close">×</button></span></div>
 <div id="ft-tabs" role="tablist">
-<button type="button" role="tab" data-tab="play">play</button>
-<button type="button" role="tab" data-tab="diary">dev diary</button>
+<button type="button" role="tab" data-tab="about">what's this?</button>
 <button type="button" role="tab" data-tab="workshop">every dial</button></div>
-<div id="ft-play" class="ft-pane" role="tabpanel"></div>
-<div id="ft-diary" class="ft-pane" role="tabpanel" hidden></div>
+<div id="ft-about" class="ft-pane" role="tabpanel"></div>
 <div id="ft-workshop" role="tabpanel" hidden>
-<div class="ft-warn">These are the real controls I tune with. Some can make the screen flash or flicker - if that bothers you, stick to the play tab.</div>
+<div class="ft-warn">These are the real controls I tune with. Some can make the screen flash or flicker - take care if that bothers you.</div>
 <div id="ft-ibar">
 <button id="ft-prev">◀</button>
 <span id="ft-ilabel">Terminal 1 / ${instances.length}</span>
@@ -3107,8 +3105,8 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
   let currentIdx=0;
   const inst=()=>instances[currentIdx];
   // Which tab: remembered, so whoever lives in "every dial" lands there.
-  const TAB_KEY='ft-debug-tab', TABS=['play','diary','workshop'];
-  let tab='play';
+  const TAB_KEY='ft-debug-tab', TABS=['about','workshop'];
+  let tab='about';
   try{ const t=localStorage.getItem(TAB_KEY); if(TABS.includes(t)) tab=t; }catch(e){}
   // Name each instance after where it sits, so "which one am I dragging?" has
   // an answer that survives more than one terminal on a page.
@@ -3702,7 +3700,7 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
     if(store.keep) saveStore(); else { try{ localStorage.removeItem(STORE); }catch(e){} }
   });
 
-  const visitor=buildVisitorViews(instances, panel.querySelector('#ft-play'), panel.querySelector('#ft-diary'));
+  buildAbout(panel.querySelector('#ft-about'));
   const tabs=panel.querySelector('#ft-tabs');
   function setTab(name){
     tab=name;
@@ -3711,7 +3709,6 @@ font-size:9px;line-height:13px;padding-left:3px;color:rgba(255,255,255,0.85);}
       panel.querySelector('#ft-'+t).hidden = t!==name;
       tabs.querySelector('[data-tab='+t+']').setAttribute('aria-selected', String(t===name));
     });
-    if(name==='play') visitor.refresh();
     if(name==='workshop') Object.keys(inputs).forEach(k=>{ showValue(k); markPeak(k); });
     // leaving the dials drops the "hold at pulse peak" preview
     instances.forEach((it,i)=>{ if(it.pulsePreview) it.pulsePreview(name==='workshop' && i===currentIdx && editMode==='peak'); });
