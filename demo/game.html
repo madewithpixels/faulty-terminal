@@ -5,17 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>faulty-terminal: game demo</title>
 <style>
-  :root { --slate: #2b464e; --teal: #3dc096; --coral: #f28745; --raspberry: #e84f5c; }
+  :root { --ft-cell: 22px; --slate: #2b464e; --teal: #3dc096; --coral: #f28745; --raspberry: #e84f5c; }
   body { margin: 0; background: var(--slate); color: #e9f4f0; font: 16px/1.5 system-ui, sans-serif; }
   .faulty-terminal { position: fixed; inset: 0; }
   main { position: relative; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 24px; box-sizing: border-box; }
   h1 { margin: 0; font-size: 2rem; }
   button { font: inherit; padding: 14px 22px; border-radius: 8px; border: 0; background: var(--coral); color: #101a1d; cursor: pointer; }
+  @media (max-width: 600px) { :root { --ft-cell: 15px; } }
 </style>
 </head>
 <body>
 <!-- stands in for /contact-success -->
-<div class="faulty-terminal" data-ft-reveal="fade" data-ft-debug-panel="false" data-ft-brightness="0.8" data-ft-mwp-color-strength="0.7" data-ft-mwp-density="0.35" data-ft-curvature="0.1"></div>
+<div class="faulty-terminal" data-ft-reveal="fade" data-ft-debug-panel="false" data-ft-cell-px="var(--ft-cell)" data-ft-brightness="1.4" data-ft-mwp-color-strength="0.8" data-ft-mwp-density="0.45" data-ft-curvature="0.2"></div>
 <main>
   <h1>Thanks for getting in touch</h1>
   <p>Here is a little something while you wait.</p>

@@ -1,6 +1,6 @@
 /* Rules tests for the game simulation: node scripts/test-game.mjs */
 import assert from 'node:assert/strict';
-import { createGame, stepGame, addEnemy, addHole, resizeGame, HOLE_MAX_MASS } from '../src/game/sim.js';
+import { createGame, stepGame, addEnemy, addHole, resizeGame, respawn, HOLE_MAX_MASS } from '../src/game/sim.js';
 import { createWarp } from '../src/game/warp.js';
 import { createLocalScores, cleanName, qualifies, SIZE } from '../src/game/scores.js';
 
@@ -13,24 +13,46 @@ const test = async (name, fn) => { await fn(); n++; console.log('ok', name); };
 
 await test('shooting kills and scores', () => {
   const g = quiet();
-  addEnemy(g, 'null', 180, 75, 0).vx = 0;
-  g.enemies[0].vy = 0;
-  run(g, 1, { ...idle, fx: 1 });
+  g.player.inv = 1e9;
+  addEnemy(g, 'seek', 180, 75, 0);
+  run(g, 0.6, { ...idle, fx: 1 });
   assert.equal(g.enemies.length, 0);
+  assert.equal(g.score, 50);
+});
+
+await test('a splitter breaks into three shards', () => {
+  const g = quiet();
+  g.player.inv = 1e9;
+  addEnemy(g, 'split', 170, 75, 0);
+  for (let i = 0; i < 40 && !g.enemies.some((e) => e.type === 'shard'); i++) run(g, 1 / 60, { ...idle, fx: 1 });
+  assert.equal(g.enemies.filter((e) => e.type === 'shard').length, 3);
   assert.equal(g.score, 100);
 });
 
-await test('a fork splits in two', () => {
+await test('a dodger sidesteps a shot coming at it', () => {
   const g = quiet();
-  addEnemy(g, 'fork', 170, 75, 0).hp = 1;
-  run(g, 0.45, { ...idle, fx: 1 });
-  assert.ok(g.score >= 150);
+  g.player.inv = 1e9;
+  const e = addEnemy(g, 'dodge', 150, 75, 0);
+  g.shots.push({ x: 126, y: 75, vx: 210, vy: 0, life: 2 });
+  run(g, 0.12);
+  assert.ok(Math.abs(e.y - 75) > 3, 'moved off the line of fire');
+});
+
+await test('a worm tail kills but cannot be shot', () => {
+  const g = quiet();
+  const w = addEnemy(g, 'worm', 200, 75, 0);
+  run(g, 1);
+  g.player.inv = 0;
+  const t = w.tail[w.tail.length - 1];
+  g.player.x = t.x; g.player.y = t.y;
+  run(g, 1 / 60);
+  assert.equal(g.lives, 2);
 });
 
 await test('a black hole pulls the player and can be outrun', () => {
   const g = quiet();
   g.player.inv = 0;
-  addHole(g, 150, 75).warm = 0;
+  const h = addHole(g, 150, 75); h.warm = 0; h.vx = h.vy = 1e-9;
   const x = g.player.x;
   run(g, 0.3);
   assert.ok(g.player.x > x, 'pulled towards it');
@@ -41,45 +63,75 @@ await test('a black hole pulls the player and can be outrun', () => {
 
 await test('a black hole bends shots', () => {
   const g = quiet();
-  addHole(g, 150, 100).warm = 0;
+  const h = addHole(g, 150, 100); h.warm = 0; h.vx = h.vy = 1e-9;
   run(g, 0.2, { ...idle, fx: 1 });
   assert.ok(g.shots.some((s) => s.vy > 5));
 });
 
-await test('a black hole swallows enemies, grows, then bursts', () => {
+await test('a black hole swallows enemies, grows, then bursts into sparks', () => {
   const g = quiet();
   g.player.inv = 1e9;
   const hole = addHole(g, 60, 40);
-  hole.warm = 0;
-  for (let i = 0; i < HOLE_MAX_MASS; i++) { addEnemy(g, 'null', 62, 40, 0); run(g, 1 / 30); }
+  hole.warm = 0; hole.vx = hole.vy = 1e-9;
+  for (let i = 0; i < HOLE_MAX_MASS && g.holes.length; i++) { addEnemy(g, 'drift', hole.x + 1, hole.y, 0); run(g, 1 / 30); }
   assert.equal(g.holes.length, 0, 'burst');
-  assert.equal(g.enemies.length, 10, 'spills dead pixels');
+  assert.equal(g.enemies.filter((e) => e.type === 'spark').length, 14);
   assert.equal(g.score, 0);
+});
+
+await test('two black holes fall together and merge', () => {
+  const g = quiet();
+  g.player.inv = 1e9; g.player.x = 10; g.player.y = 10;
+  for (const x of [100, 140]) { const h = addHole(g, x, 75, 0, 0); h.warm = 0; h.vx = h.vy = 1e-9; }
+  run(g, 6);
+  assert.equal(g.holes.length, 1);
+  assert.ok(g.holes[0].mass >= 3);
+});
+
+await test('loose dots are thrown into orbit round a black hole', () => {
+  const g = quiet();
+  g.player.x = 10; g.player.y = 10;
+  const h = addHole(g, 120, 75); h.warm = 0; h.vx = h.vy = 1e-9;
+  run(g, 1);
+  const orbit = g.parts.filter((q) => q.debris);
+  assert.ok(orbit.length > 15);
+  const swirl = orbit.reduce((s, q) => s + ((q.x - h.x) * q.vy - (q.y - h.y) * q.vx), 0);
+  assert.ok(Math.abs(swirl) > 0, 'moving round, not just in');
 });
 
 await test('sustained fire destroys a black hole', () => {
   const g = quiet();
   g.player.inv = 1e9;
-  addHole(g, 175, 75).warm = 0;
-  for (let i = 0; i < 300 && g.holes.length; i++) { g.player.x = 120; g.player.y = 75; run(g, 1 / 60, { ...idle, fx: 1 }); }
+  const h = addHole(g, 175, 75); h.warm = 0;
+  for (let i = 0; i < 400 && g.holes.length; i++) { h.x = 175; h.y = 75; h.vx = h.vy = 1e-9; g.player.x = 120; g.player.y = 75; run(g, 1 / 60, { ...idle, fx: 1 }); }
   assert.equal(g.holes.length, 0);
   assert.equal(g.score, 1000);
 });
 
 await test('a bomb clears the screen and is used up', () => {
   const g = quiet();
-  for (const [x, y] of [[10, 10], [230, 140], [20, 130]]) addEnemy(g, 'null', x, y, 0);
+  for (const [x, y] of [[10, 10], [230, 140], [20, 130]]) addEnemy(g, 'drift', x, y, 0);
   stepGame(g, 1 / 60, { ...idle, bomb: true });
   run(g, 1.5);
   assert.equal(g.bombs, 2);
   assert.equal(g.enemies.length, 0);
 });
 
-await test('three hits end the game', () => {
+await test('three hits end the game; a hit waits for respawn', () => {
   const g = quiet();
-  for (let i = 0; i < 3; i++) {
+  g.player.inv = 0;
+  addEnemy(g, 'seek', g.player.x, g.player.y, 0);
+  run(g, 0.1);
+  assert.equal(g.lives, 2);
+  g.player.dead = 99;
+  run(g, 1);
+  assert.ok(g.player.dead > 0, 'still waiting');
+  respawn(g);
+  assert.equal(g.player.dead, 0);
+  assert.equal(g.player.x, g.w / 2);
+  for (let i = 0; i < 2; i++) {
     g.player.inv = 0; g.player.dead = 0;
-    addEnemy(g, 'null', g.player.x, g.player.y, 0);
+    addEnemy(g, 'seek', g.player.x, g.player.y, 0);
     run(g, 0.1);
   }
   assert.equal(g.lives, 0);
@@ -87,7 +139,7 @@ await test('three hits end the game', () => {
 });
 
 await test('ten minutes of chaotic play stays sane, in both orientations', () => {
-  for (const [w, h] of [[100, 216], [255, 159]]) {
+  for (const [w, h] of [[130, 250], [290, 180]]) {
     const g = createGame(w, h, seeded(w));
     let t = 0;
     for (let i = 0; i < 36000; i++) {
@@ -97,8 +149,8 @@ await test('ten minutes of chaotic play stays sane, in both orientations', () =>
       g.events.length = 0;
       if (i === 18000) resizeGame(g, h, w);
     }
-    for (const o of [g.player, ...g.enemies, ...g.shots, ...g.holes]) assert.ok(Number.isFinite(o.x) && Number.isFinite(o.y));
-    assert.ok(g.enemies.length < 90 && g.holes.length <= 3 && g.parts.length <= 420, `${g.enemies.length} ${g.holes.length}`);
+    for (const o of [g.player, ...g.enemies, ...g.shots, ...g.holes, ...g.parts]) assert.ok(Number.isFinite(o.x) && Number.isFinite(o.y));
+    assert.ok(g.enemies.length <= 130 && g.holes.length <= 3 && g.parts.length <= 900, `${g.enemies.length} ${g.holes.length} ${g.parts.length}`);
     console.log(`   ${w}x${h}: score ${g.score}, ${g.enemies.length} enemies alive at the end`);
   }
 });

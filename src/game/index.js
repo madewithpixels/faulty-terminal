@@ -1,9 +1,14 @@
 /* Hidden twin-stick shooter for faulty-terminal. Built to its own file and
-   fetched only when the launcher asks for it. */
-import { createGame, resizeGame, stepGame } from './sim.js';
+   fetched only when the launcher asks for it.
+
+   The conceit: the game is a level deeper inside the terminal. The page dives
+   into the glass, the heart forms out of the glyph field and lifts off it (the
+   home page's resolve), and that heart is your ship. Everything else is lit
+   dots of the terminal's own glyph grid. */
+import { createGame, resizeGame, stepGame, respawn, PLAYER_SPEED } from './sim.js';
 import { createWarp } from './warp.js';
-import { createCells, textWidth, bigWidth } from './cells.js';
-import { createLayer, fieldOptions, UNIT } from './field.js';
+import { createDots, HEART } from './dots.js';
+import { createLayer, fieldOptions } from './field.js';
 import { drawGame } from './draw.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -13,6 +18,7 @@ import css from './game.css';
 const TITLE = 'SEGFAULT';
 const STEP = 1 / 60;
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const DIVE_MS = 750;
 
 const hex = (v, fallback) => {
   let s = String(v || '').trim().replace('#', '');
@@ -20,31 +26,28 @@ const hex = (v, fallback) => {
   if (!/^[0-9a-f]{6}$/i.test(s)) s = fallback.replace('#', '');
   return [0, 2, 4].map((i) => parseInt(s.slice(i, i + 2), 16));
 };
-const mix = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 
 function palette() {
   const css = getComputedStyle(document.documentElement);
   const v = (name, fallback) => hex(css.getPropertyValue(name), fallback);
-  const bg = v('--slate', '#2b464e');
   return {
     raspberry: v('--raspberry', '#E84F5C'),
     coral: v('--coral', '#F28745'),
     teal: v('--teal', '#3DC096'),
-    white: [233, 244, 240],
-    bg,
-    knock: mix(bg, [0, 0, 0], 0.45),      // the surround that lifts headings off the field
-    void: mix(bg, [0, 0, 0], 0.88),       // inside a black hole
+    white: [240, 248, 245],
+    lilac: [176, 204, 222],
   };
 }
 
 let current = null;
 
-/** options: host (element to fill), audioContext, scores, onClose, allowSoftware */
+/** options: host (element to fill), audioContext, scores, onClose, allowSoftware, origin {x, y} (where the dive aims) */
 export function open(options = {}) {
   if (current) return current;
   const host = options.host || document.body.appendChild(document.createElement('div'));
   host.className = 'ftg-root';
   host.textContent = '';
+  host.removeAttribute('style');
   host.tabIndex = -1;
   host.setAttribute('role', 'application');
   host.setAttribute('aria-label', TITLE + ', a twin-stick shooter. Escape quits.');
@@ -52,24 +55,30 @@ export function open(options = {}) {
   style.textContent = css;
   host.appendChild(style);
 
-  const el = (tag, cls, text, label) => {
+  const el = (tag, cls, text, label, parent = host) => {
     const n = document.createElement(tag);
     n.className = cls;
     if (text) n.textContent = text;
     if (label) n.setAttribute('aria-label', label);
     if (tag === 'button') n.type = 'button';
-    host.appendChild(n);
+    parent.appendChild(n);
     return n;
   };
 
+  const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+
   const screen = el('div', 'ftg-field');
+  // the ship: the madewithpixels heart, 9×7 pixels, laid out like the site's .mwp-logo
+  const ship = el('div', 'ftg-ship');
+  ship.setAttribute('aria-hidden', 'true');
+  HEART.forEach((row) => [...row].forEach((ch) => el('i', ch === '.' ? '' : 'ftg-' + ch, '', '', ship)));
   const live = el('div', 'ftg-live');
   live.setAttribute('aria-live', 'polite');
   const probe = el('div', 'ftg-probe');
   const bar = el('div', 'ftg-bar');
   const button = (parent, cls, text, label, fn) => {
-    const b = el('button', cls, text, label);
-    parent.appendChild(b);
+    const b = el('button', cls, text, label, parent);
     b.addEventListener('click', (e) => { e.stopPropagation(); fn(); host.focus({ preventScroll: true }); });
     return b;
   };
@@ -83,56 +92,92 @@ export function open(options = {}) {
   const audio = createAudio(options.audioContext, muted);
   const quitBtn = button(bar, 'ftg-btn', '✕', 'Quit game', () => close());
 
+  /* ---- the dive: the page falls away into the glass, and comes back on the way out ---- */
+  const dived = [];
+  function dive() {
+    const o = options.origin || { x: innerWidth / 2, y: innerHeight / 2 };
+    for (const n of document.body.children) {
+      if (n === host || /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(n.tagName)) continue;
+      const r = n.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      dived.push({ n, s: n.getAttribute('style') });
+      n.style.transformOrigin = `${o.x - r.left}px ${o.y - r.top}px`;
+      n.style.transition = calm ? `opacity ${DIVE_MS}ms ease` : `transform ${DIVE_MS}ms cubic-bezier(.55,0,.85,.35), opacity ${DIVE_MS}ms ease-in`;
+    }
+    host.getBoundingClientRect();
+    for (const { n } of dived) { if (!calm) n.style.transform = 'scale(7)'; n.style.opacity = '0'; }
+  }
+  function surface(done) {
+    for (const { n } of dived) {
+      n.style.transition = calm ? 'opacity 400ms ease' : 'transform 520ms cubic-bezier(.2,.7,.3,1), opacity 420ms ease-out';
+      n.style.transform = ''; n.style.opacity = '';
+    }
+    setTimeout(() => {
+      for (const { n, s } of dived) { if (s == null) n.removeAttribute('style'); else n.setAttribute('style', s); }
+      done();
+    }, 540);
+  }
+
+  let closing = false;
   function close() {
-    if (!current) return;
-    current = null;
+    if (!current || closing) return;
+    closing = true;
     cancelAnimationFrame(raf);
-    removeEventListener('resize', layout);
+    removeEventListener('resize', onResize);
     document.removeEventListener('visibilitychange', onHide);
     document.removeEventListener('fullscreenchange', onFullscreen);
     removeEventListener('blur', onBlur);
     if (input) input.destroy();
     audio.destroy();
-    if (term) term.destroy();
     if (document.fullscreenElement === host) document.exitFullscreen().catch(() => {});
-    host.remove();
-    document.documentElement.style.overflow = prevOverflow;
-    if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true });
-    if (options.onClose) options.onClose();
+    if (options.onClose) options.onClose();      // the page terminals wake up as we surface
+    host.classList.add('ftg-out');
+    setTimeout(() => {
+      if (term) term.destroy();
+      host.remove();
+      surface(() => {
+        current = null;
+        document.documentElement.style.overflow = prevOverflow;
+        if (prevFocus && prevFocus.focus) prevFocus.focus({ preventScroll: true });
+      });
+    }, 260);
   }
 
-  let raf = 0, input = null, onHide = null, onFullscreen = null, onBlur = null, layout = null, term = null;
+  let raf = 0, input = null, onHide = null, onFullscreen = null, onBlur = null, onResize = null, term = null;
   current = { close };
 
-  const calm = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const coarse = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
-  const cellSize = () => Math.max(7, Math.min(12, Math.min(host.clientWidth, host.clientHeight) / 65));
-
-  // the page's own terminal settings, so the game looks like the page it came from
+  // the page's own terminal settings, so the game is the page's terminal, a level down
   const FT = window.FaultyTerminal;
-  const page = FT && ((FT.instances.find((i) => !i.static) || FT.instances[0] || {}).opts || FT.defaults);
+  const pageInst = FT && (FT.instances.find((i) => !i.static) || FT.instances[0]);
+  const page = (pageInst && pageInst.opts) || (FT && FT.defaults) || {};
+  const pageCell = (pageInst && pageInst.cellSize) || 0;
+  const cellPx = Math.max(12, pageCell || Math.min(24, Math.max(14, Math.min(innerWidth, innerHeight) / 32)));
   const layer = createLayer();
-  let cellPx = cellSize();
   if (FT && FT.mount) {
-    try { term = FT.mount(screen, fieldOptions(page, { cellPx, coarse, calm, allowSoftware: options.allowSoftware, layer })); }
+    try { term = FT.mount(screen, fieldOptions(page, { cellPx, coarse, allowSoftware: options.allowSoftware, layer, heart: ship })); }
     catch (e) { console.error('[ft-game]', e); }
   }
 
   if (!term || term.static) {
+    host.classList.add('ftg-in');
     const msg = el('p', 'ftg-msg', 'This one needs graphics hardware, and this browser is not offering it. Press Escape or ✕ to go back.');
     msg.setAttribute('role', 'alert');
+    ship.hidden = true;
     const esc = (e) => { if (e.key === 'Escape') close(); };
     host.addEventListener('keydown', esc);
     host.focus({ preventScroll: true });
     return current;
   }
 
-  const cols = palette();
+  const pal = palette();
   const scores = options.scores || createLocalScores();
+  const lift = term.liftTimeline;
 
-  let W = 0, H = 0, rows = 0, curve = Number(term.opts.curvature) || 0, cells = null, warp = null, game = null, safe = { t: 0, l: 0, r: 0, b: 0 };
-  let state = 'title', since = 0, clock = 0, acc = 0, last = 0;
+  // grid: gx × gy cells on screen (fractional), NX × NY whole cells in the buffers
+  let gx = 0, gy = 0, NX = 0, NY = 0, oy = 0, dots = null, warp = null, game = null, safe = { t: 0, l: 0, r: 0, b: 0 };
+  let state = 'dive', since = 0, clock = 0, acc = 0, last = 0, next = 'title', lifting = false;
   let table = [], placed = -1, initials = [0, 0, 0], slot = 0, saving = false, lastScore = 0;
+  const shipPos = { x: 0, y: 0 };
 
   const say = (t) => { live.textContent = t; };
   const pauseBtn = button(bar, 'ftg-btn', '❚❚', 'Pause', () => act('pause'));
@@ -140,26 +185,50 @@ export function open(options = {}) {
   bar.insertBefore(pauseBtn, quitBtn);
   bar.insertBefore(muteBtn, quitBtn);
   const bombBtn = button(host, 'ftg-btn ftg-bomb', 'BOMB', 'Drop a bomb', () => input.pressBomb());
-  // pointerdown, so a bomb fires while both thumbs are on the sticks
   bombBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); input.pressBomb(); });
 
   const paintMute = () => { muteBtn.textContent = audio.muted ? '♪̸' : '♪'; muteBtn.setAttribute('aria-pressed', String(audio.muted)); };
   paintMute();
 
-  function setState(next) {
-    state = next; since = 0;
-    host.dataset.state = next;
-    bombBtn.hidden = !(next === 'play' && coarse);
-    pauseBtn.hidden = !(next === 'play' || next === 'pause');
-    // also drops a bomb queued by the key that started or resumed the game
+  function setState(s) {
+    state = s; since = 0;
+    host.dataset.state = s;
+    bombBtn.hidden = !(s === 'play' && coarse);
+    pauseBtn.hidden = !(s === 'play' || s === 'pause');
     input.reset();
   }
 
+  /* ---- the heart ---- */
+  const toScreen = (x, y) => term.toScreen(x / 5, gy - y / 5);
+  function placeShip(x, y, tilt = 0) {
+    const [sx, sy] = toScreen(x, y);
+    const w = ship.offsetWidth, h = ship.offsetHeight;
+    ship.style.transform = `translate(${(sx - w / 2).toFixed(1)}px, ${(sy - h / 2).toFixed(1)}px) rotate(${tilt.toFixed(1)}deg)`;
+  }
+  /** The heart forms in the glyph field mid-screen, lifts off the glass and lands. */
+  function formHeart(speed, then) {
+    lifting = true;
+    shipPos.x = gx * 2.5; shipPos.y = gy * 2.5;
+    ship.style.opacity = '';
+    placeShip(shipPos.x, shipPos.y);
+    const done = () => { if (!current || closing) return; lifting = false; ship.style.visibility = ''; then(); };
+    if (!lift) { done(); return; }
+    lift.setSpeed(speed);
+    lift.relayout();
+    lift.play().then(done);
+  }
+
+  function intro(after) {
+    next = after;
+    setState('intro');
+    formHeart(after === 'title' ? 1 : 1.5, () => {
+      if (next === 'play') start(); else { setState('title'); say(TITLE + '. Press Enter or tap to start. Escape quits.'); }
+    });
+  }
+
   function start() {
-    game = createGame(W * UNIT, H * UNIT);
-    warp = createWarp(W * UNIT, H * UNIT, calm ? 0.35 : 1);
-    cells.data.fill(0);
-    term.retrigger();                       // the field sweeps in, as it does on the page
+    game = createGame(gx * 5, gy * 5);
+    warp = createWarp(gx * 5, gy * 5, calm ? 0.35 : 1);
     audio.resume();
     audio.play('start');
     setState('play');
@@ -187,16 +256,21 @@ export function open(options = {}) {
 
   const turn = (n) => { initials[slot] = (initials[slot] + n + 26) % 26; audio.play('tick'); say(LETTERS[initials[slot]]); };
 
-  function slotRects() {
-    const w = 8, x0 = Math.round((W - w * 3 + 3) / 2), y = Math.round(H * 0.44);
-    return [0, 1, 2].map((i) => ({ x: x0 + i * w, y, w }));
+  /* ---- layout, in buffer cells (row 0 at the top) ---- */
+  const mid = () => Math.floor(NY - gy / 2);
+  const centreCol = (len) => Math.floor((gx - len) / 2);
+  const centred = (str, row, c, a) => dots.text(str, centreCol(str.length), row, c, a);
+  const bigFits = (str, pad = 4) => str.length * 6 - 1 + pad <= gx;
+  const bigCentred = (str, row) => dots.big(str, centreCol(str.length * 6 - 1), row, pal, clock);
+  function slotCols() {
+    const x0 = centreCol(19);
+    return [x0, x0 + 7, x0 + 14];
   }
 
-  function tapCell(e) {         // screen point -> terminal cell, following the glass curve
-    const r = host.getBoundingClientRect();
-    let x = ((e.clientX - r.left) / r.width) * 2 - 1, y = ((e.clientY - r.top) / r.height) * 2 - 1;
-    const k = 1 + curve * (x * x + y * y);
-    return { x: ((x * k + 1) / 2) * W, y: ((y * k + 1) / 2) * rows };
+  function tapCell(e) {
+    const r = screen.getBoundingClientRect();
+    const [cx, cy] = term.toCell(e.clientX - r.left, e.clientY - r.top);
+    return { col: Math.floor(cx), row: Math.floor(NY - cy) };
   }
 
   function act(name, e) {
@@ -208,90 +282,79 @@ export function open(options = {}) {
       return paintMute();
     }
     if (name === 'pause') {
-      if (state === 'play') { setState('pause'); audio.drone(0); say('Paused'); } else if (state === 'pause') setState('play');
+      if (state === 'play') { setState('pause'); audio.drone(0); if (lifting) lift.pause(); say('Paused'); }
+      else if (state === 'pause') { setState('play'); if (lifting) lift.resume(); }
       return;
     }
-    const tap = name === 'tap';
-    if (state === 'title' && (name === 'confirm' || tap) && since > 0.2) return start();
-    if (state === 'pause' && (name === 'confirm' || tap)) return setState('play');
-    if (state === 'over' && (name === 'confirm' || tap) && since > 1) {
+    const go = name === 'confirm' || name === 'tap';
+    if (state === 'title' && go && since > 0.2) return start();
+    if (state === 'pause' && go) { setState('play'); if (lifting) lift.resume(); return; }
+    if (state === 'over' && go && since > 1.2) {
       if (qualifies(table, lastScore)) { initials = [0, 0, 0]; slot = 0; setState('entry'); say('Enter your initials. Up and down change a letter, left and right move.'); }
       else { placed = -1; setState('table'); }
       return;
     }
-    if (state === 'table' && (name === 'confirm' || tap) && since > 0.8) return start();
+    if (state === 'table' && go && since > 0.8) return intro('play');
     if (state === 'entry' && since > 0.3) {
       if (name === 'up') turn(1);
       else if (name === 'down') turn(-1);
       else if (name === 'left') slot = Math.max(0, slot - 1);
       else if (name === 'right') slot = Math.min(2, slot + 1);
       else if (name === 'confirm') { if (slot < 2) slot++; else saveInitials(); }
-      else if (tap) {
-        const p = tapCell(e), rects = slotRects(), y = rects[0].y;
-        const hit = rects.findIndex((s) => p.x >= s.x - 1.5 && p.x < s.x + s.w - 1.5);
-        if (hit >= 0 && p.y > y - 7 && p.y < y + 12) { slot = hit; turn(p.y < y + 2.5 ? 1 : -1); }
-        else if (p.y >= y + 12 && p.y < y + 24) saveInitials();
+      else if (name === 'tap') {
+        const p = tapCell(e), m = mid(), hit = slotCols().findIndex((c) => p.col >= c - 1 && p.col <= c + 5);
+        if (hit >= 0 && p.row >= m - 6 && p.row <= m + 4) { slot = hit; turn(p.row <= m - 1 ? 1 : -1); }
+        else if (p.row >= m + 5 && p.row <= m + 8) saveInitials();
       }
     }
   }
 
-  const centred = (str, y, c, k = 1) => cells.text(str, (W - textWidth(str)) / 2, y, c, k);
-
   function hud() {
-    const x = Math.round(4 + safe.l), y = Math.round(3 + safe.t);
-    cells.text(String(game.score), x, y, cols.white);
-    cells.text('*' + game.mult, x, y + 3, cols.coral);
-    for (let i = 0; i < Math.min(game.lives, 6); i++) cells.heart(x + 2 + i * 6, y + 8, cols, { small: true, k: 0.85 });
-    for (let i = 0; i < Math.min(game.bombs, 6); i++) cells.text('+', x + i * 3, y + 11, cols.coral);
+    const top = (oy > 1.5 ? 1 : 0) + Math.ceil(safe.t), left = 1 + Math.ceil(safe.l);
+    dots.text(String(game.score), left, top + 1, pal.white);
+    dots.text('X' + game.mult, left, top + 2, pal.coral);
+    for (let i = 0; i < Math.min(game.lives, 6); i++) dots.heart((left + i * 2) * 5 + 4.5, (top + 3) * 5 + 4 - oy, pal);
+    if (game.bombs) dots.text('+'.repeat(Math.min(game.bombs, 6)), left, top + 5, pal.coral);
   }
 
   function screens() {
-    const short = rows < 62;      // a phone on its side
-    const scale = !short && bigWidth(TITLE, 2) + 8 <= W ? 2 : 1;
-    const mid = Math.round(rows / 2);
+    const m = mid(), blink = calm || Math.floor(clock * 2) % 2 === 0;
     if (state === 'title') {
       const keys = coarse ? ['LEFT SIDE MOVES', 'RIGHT SIDE FIRES'] : ['WASD MOVE', 'ARROWS FIRE', 'SPACE BOMB'];
-      const gift = W >= textWidth('A PRESENT FOR GETTING IN TOUCH') + 6 ? ['A PRESENT FOR GETTING IN TOUCH'] : ['A PRESENT FOR', 'GETTING IN TOUCH'];
-      const height = 9 + 5 * scale + 3 + gift.length * 3 + 1 + keys.length * 3 + 4;
-      let y = Math.max(1, Math.round((rows - height) / 2));
-      cells.heart(W / 2, y + 4, cols);
-      y += 10;
-      cells.big(TITLE, (W - bigWidth(TITLE, scale)) / 2, y, cols.white, scale, cols.knock);
-      y += 5 * scale + 2;
-      for (const line of gift) { centred(line, y, cols.teal); y += 3; }
-      y += 1;
-      for (const line of keys) { centred(line, y, cols.coral); y += 3; }
-      centred(coarse ? 'TAP TO START' : 'PRESS ENTER', y + 1, cols.white, Math.floor(clock * 2) % 2 ? 0.55 : 1);
+      const gift = gx >= 34 ? ['A PRESENT FOR GETTING IN TOUCH'] : ['A PRESENT FOR', 'GETTING IN TOUCH'];
+      const short = gy < 26;
+      if (bigFits(TITLE) && !short) bigCentred(TITLE, m - 10); else centred(TITLE, m - 4, pal.white);
+      let r = m + 3;
+      for (const line of gift) centred(line, r++, pal.teal);
+      r++;
+      if (!short) for (const line of keys) centred(line, r++, pal.coral);
+      if (blink) centred(coarse ? 'TAP TO START' : 'PRESS ENTER', r + 1, pal.white);
     } else if (state === 'pause') {
-      cells.big('PAUSED', (W - bigWidth('PAUSED', scale)) / 2, mid - 8, cols.white, scale, cols.knock);
-      centred(coarse ? 'TAP TO RESUME' : 'ENTER TO RESUME', mid + 5, cols.white);
+      if (bigFits('PAUSED')) bigCentred('PAUSED', m - 7); else centred('PAUSED', m - 2, pal.white);
+      centred(coarse ? 'TAP TO RESUME' : 'ENTER TO RESUME', m + 1, pal.white);
     } else if (state === 'over') {
-      const s = bigWidth('GAME OVER') * 2 + 6 <= W ? 2 : 1;
-      cells.big('GAME OVER', (W - bigWidth('GAME OVER', s)) / 2, mid - 6 * s, cols.white, s, cols.knock);
-      centred(String(lastScore), mid + 2, cols.white);
-      if (since > 1) centred(coarse ? 'TAP TO GO ON' : 'PRESS ENTER', mid + 8, cols.teal);
+      if (bigFits('OVER', 2) && gy >= 22) { bigCentred('GAME', m - 12); bigCentred('OVER', m - 6); }
+      else centred('GAME OVER', m - 2, pal.white);
+      centred(String(lastScore), m + 2, pal.white);
+      if (since > 1.2 && blink) centred(coarse ? 'TAP TO GO ON' : 'PRESS ENTER', m + 4, pal.teal);
     } else if (state === 'entry') {
-      const rects = slotRects(), y = rects[0].y;
-      centred(String(lastScore), y - 12, cols.white);
-      centred('YOUR INITIALS', y - 8, cols.teal);
-      rects.forEach((s, i) => {
+      const compact = gy < 24;
+      if (compact) centred(lastScore + ' YOUR INITIALS', m - 6, pal.teal);
+      else { centred(String(lastScore), m - 10, pal.white); centred('YOUR INITIALS', m - 8, pal.teal); }
+      slotCols().forEach((c, i) => {
         const on = i === slot;
-        for (let by = y - 1; by < y + 6; by++) for (let bx = s.x - 1; bx < s.x + 6; bx++) cells.fill(bx, by, cols.void);
-        cells.text('^', s.x + 1.5, y - 4, cols.coral, on ? 1 : 0.5);
-        cells.big(LETTERS[initials[i]], s.x, y, on ? cols.white : cols.teal);
-        cells.text('_', s.x + 1.5, y + 7, cols.coral, on ? 1 : 0.5);
-        if (on) cells.line(s.x, y + 10, s.x + 4, y + 10, cols.raspberry);
+        dots.big(LETTERS[initials[i]], c, m - 3, pal, clock, i);
+        if (on) { if (!compact) dots.text('^', c + 2, m - 5, pal.coral); dots.text('_', c + 2, m + 3, pal.coral); }
       });
-      centred('SAVE', y + 14, cols.white);
+      centred('SAVE', m + 6, pal.white);
     } else if (state === 'table') {
-      const gap = short ? 3 : 4;
-      const top = Math.max(2, Math.round((rows - (SIZE + 2) * gap) / 2));
-      centred('HIGH SCORES', top, cols.white);
-      if (!table.length) centred('NONE YET', top + gap * 2, cols.teal);
+      const top = Math.max(2, m - SIZE - 1), gap = gy >= SIZE * 2 + 8 ? 2 : 1;
+      centred('HIGH SCORES', top, pal.white);
+      if (!table.length) centred('NONE YET', top + 2, pal.teal);
       table.slice(0, SIZE).forEach((e, i) => {
-        centred(`${i + 1}. ${e.name} ${String(e.score).padStart(7, ' ')}`, top + (i + 1) * gap + 1, i === placed ? cols.white : cols.teal);
+        centred(`${i + 1} ${e.name} ${String(e.score).padStart(7, ' ')}`, top + 2 + i * gap, i === placed ? pal.white : pal.teal);
       });
-      if (since > 0.8) centred(coarse ? 'TAP TO PLAY' : 'ENTER TO PLAY', top + (SIZE + 1) * gap + 2, cols.coral);
+      if (since > 0.8 && blink) centred(coarse ? 'TAP TO PLAY' : 'ENTER TO PLAY', top + 3 + SIZE * gap, pal.coral);
     }
   }
 
@@ -299,14 +362,24 @@ export function open(options = {}) {
     for (const ev of game.events) {
       const { x, y } = ev;
       audio.play(ev.type);
-      if (ev.type === 'shot') warp.impulse(x + ev.dx * 5, y + ev.dy * 5, 9, 9);
-      else if (ev.type === 'wall') warp.impulse(x, y, 11, 22);
+      if (ev.type === 'shot') warp.impulse(x + ev.dx * 6, y + ev.dy * 6, 8, 7);
+      else if (ev.type === 'wall') warp.impulse(x, y, 10, 18);
       else if (ev.type === 'hit' || ev.type === 'holeHit') warp.impulse(x, y, 10, 14);
-      else if (ev.type === 'kill') warp.impulse(x, y, 22, 55);
-      else if (ev.type === 'spawn') warp.impulse(x, y, 14, -20);
-      else if (ev.type === 'holeKill' || ev.type === 'burst') { warp.impulse(x, y, 55, 130); say(ev.type === 'burst' ? 'Black hole burst' : 'Black hole destroyed'); }
-      else if (ev.type === 'death') { warp.impulse(x, y, 60, 140); say(`Lost a life. ${game.lives} left.`); if (navigator.vibrate) navigator.vibrate(120); }
-      else if (ev.type === 'bomb') warp.impulse(x, y, 30, 90);
+      else if (ev.type === 'kill') warp.impulse(x, y, 22, 60);
+      else if (ev.type === 'spawn') warp.impulse(x, y, 12, -14);
+      else if (ev.type === 'holeKill' || ev.type === 'burst') { warp.impulse(x, y, 70, 170); say(ev.type === 'burst' ? 'Black hole burst' : 'Black hole destroyed'); }
+      else if (ev.type === 'merge') { warp.impulse(x, y, 80, -200); say('Two black holes merged'); }
+      else if (ev.type === 'death') {
+        warp.impulse(x, y, 70, 160);
+        ship.style.visibility = 'hidden';
+        say(game.over ? 'Game over' : `Lost a life. ${game.lives} left.`);
+        if (navigator.vibrate) navigator.vibrate(120);
+        if (!game.over) {
+          game.player.dead = 99;              // until the heart has formed again
+          setTimeout(() => { if (current && game && !game.over) formHeart(1.7, () => respawn(game)); }, 900);
+        }
+      }
+      else if (ev.type === 'bomb') warp.impulse(x, y, 34, 100);
       else if (ev.type === 'hole') say('A black hole is opening');
     }
     game.events.length = 0;
@@ -316,40 +389,47 @@ export function open(options = {}) {
     clock += STEP; since += STEP;
     if (state === 'pause') return;
     if (state === 'play') {
-      stepGame(game, STEP, input.read());
+      stepGame(game, STEP, lifting ? { mx: 0, my: 0, fx: 0, fy: 0 } : input.read());
       react();
       let drone = 0;
       for (const h of game.holes) {
         if (h.warm > 0) continue;
-        warp.impulse(h.x, h.y, 34 + h.mass * 2, -(6 + h.mass));
-        drone += 0.08 + h.mass * 0.015;
+        warp.impulse(h.x, h.y, 40 + h.mass * 3, -(9 + h.mass * 0.8));
+        drone += 0.08 + h.mass * 0.012;
       }
-      for (const r of game.rings) warp.ring(r.x, r.y, r.r, r.harm ? 11 : 6);
+      for (const r of game.rings) warp.ring(r.x, r.y, r.r, r.harm ? 12 : 7);
       audio.drone(drone);
       if (game.over) gameOver();
     } else if (game && game.over) {
       stepGame(game, STEP, { mx: 0, my: 0, fx: 0, fy: 0 });
       audio.drone(0);
     }
-    // the idle screens get a slow ripple, so the grid is never quite still
-    if (state !== 'play' && !calm && Math.floor(clock / STEP) % 150 === 0) warp.impulse(Math.random() * W * UNIT, Math.random() * H * UNIT, 30, 45);
-    warp.step(STEP);
+    if (warp) warp.step(STEP);
   }
 
-  let painted = 0;
   function paint() {
-    // trails decay by time, not by frame, so a slow device doesn't smear
-    const now = performance.now();
-    const frames = Math.min(8, Math.max(1, (now - painted) / (STEP * 1000)));
-    painted = now;
-    cells.fade(Math.pow(state === 'pause' ? 0.5 : calm ? 0.3 : 0.55, frames));
-    if (game && (state === 'play' || state === 'pause' || (state === 'over' && since < 1))) {
-      if (state !== 'pause') drawGame(cells, game, cols, clock, calm);
-      hud();
-    }
+    dots.clear();
+    const showGame = game && (state === 'play' || state === 'pause' || (state === 'over' && since < 2));
+    if (showGame) { drawGame(dots, game, pal, clock, calm); hud(); }
     screens();
-    // the field is at full strength between games and steps back during one
-    layer.set({ cells, warp, rows, field: state === 'play' ? 0.55 : state === 'title' || state === 'over' ? 1 : 0.7 });
+    dots.finish(0.7);
+    const holes = showGame ? game.holes.map((h) => [h.x / 5, gy - h.y / 5,
+      (h.warm > 0 ? (1 - h.warm / 1.4) * 0.5 : Math.min(1.3, 0.6 + h.mass * 0.05)) * (1 + h.flash * 3) * (calm ? 0.6 : 1), h.r / 5]) : [];
+    layer.set({ dots, warp, grid: [gx, gy], holes, field: state === 'play' ? 0.6 : 1 });
+
+    // the ship rides above the glass
+    const p = game && game.player;
+    if (state === 'play' || state === 'pause') {
+      if (p.dead <= 0 && !lifting) {
+        shipPos.x = p.x; shipPos.y = p.y;
+        placeShip(p.x, p.y, Math.max(-14, Math.min(14, (p.vx / PLAYER_SPEED) * 14)));
+        ship.style.visibility = '';
+        ship.style.opacity = p.inv > 0 && Math.floor(clock * 5) % 2 ? '0.35' : '';
+      }
+    } else if (!lifting && (state === 'title' || state === 'intro')) {
+      // idle: the heart breathes where it landed
+      placeShip(shipPos.x, shipPos.y + (calm ? 0 : Math.sin(clock * 2) * 0.6));
+    } else if (!lifting) ship.style.visibility = 'hidden';
   }
 
   function frame(now) {
@@ -357,7 +437,8 @@ export function open(options = {}) {
     const dt = last ? Math.min(0.1, (now - last) / 1000) : STEP;
     last = now;
     input.poll();
-    if (!current) return;
+    if (!current || closing || state === 'dive') return;
+    checkGrid();
     acc += dt;
     if (acc < STEP * 0.5) return;          // 120 Hz screens still step at 60
     let n = 0;
@@ -365,32 +446,33 @@ export function open(options = {}) {
     paint();
   }
 
-  layout = () => {
-    const cw = Math.max(1, host.clientWidth), ch = Math.max(1, host.clientHeight);
-    const px = cellSize();
-    if (px !== cellPx) { cellPx = px; term.setParam('cellPx', px); }
-    const cs = getComputedStyle(probe);
+  function checkGrid() {
+    const [x, y] = term.cellGrid();
+    const cs = getComputedStyle(probe), px = host.clientWidth / Math.max(1, x);
     safe = { t: parseFloat(cs.paddingTop) / px || 0, r: parseFloat(cs.paddingRight) / px || 0, b: parseFloat(cs.paddingBottom) / px || 0, l: parseFloat(cs.paddingLeft) / px || 0 };
-    rows = ch / px;
-    const w = Math.floor(cw / px), h = Math.floor(rows);
-    if (w === W && h === H) return;
-    W = w; H = h;
-    cells = createCells(W, H);
-    warp = createWarp(W * UNIT, H * UNIT, calm ? 0.35 : 1);
-    if (game) resizeGame(game, W * UNIT, H * UNIT);
+    if (Math.abs(x - gx) < 0.01 && Math.abs(y - gy) < 0.01 && dots) return;
+    const old = [gx, gy];
+    gx = x; gy = y; NX = Math.ceil(gx); NY = Math.ceil(gy); oy = (NY - gy) * 5;
+    dots = createDots(NX, NY, oy);
+    warp = createWarp(gx * 5, gy * 5, calm ? 0.35 : 1);
+    if (game) resizeGame(game, gx * 5, gy * 5);
+    if (old[0]) { shipPos.x *= gx / old[0]; shipPos.y *= gy / old[1]; } else { shipPos.x = gx * 2.5; shipPos.y = gy * 2.5; }
     if (input) input.reset();
-  };
+  }
+
+  // the heart's pixel size has nothing to do with the cells
+  const shipPx = Math.max(3, Math.min(5, Math.round(cellPx * 0.2)));
+  ship.style.setProperty('--px', shipPx + 'px');
 
   input = createInput(host, act);
-  layout();
-  setState('title');
-  term.retrigger();
+  host.dataset.state = 'dive';
   scores.list().then((l) => { table = l; });
 
   onHide = () => { if (document.hidden) { if (state === 'play') act('pause'); audio.drone(0); } last = 0; };
   onBlur = () => { input.reset(); if (state === 'play') act('pause'); };
   onFullscreen = () => { if (!document.fullscreenElement && state === 'play') act('pause'); };
-  addEventListener('resize', layout);
+  onResize = () => { if (state === 'title' && !lifting) { shipPos.x = gx * 2.5; shipPos.y = gy * 2.5; } };
+  addEventListener('resize', onResize);
   addEventListener('blur', onBlur);
   document.addEventListener('visibilitychange', onHide);
   document.addEventListener('fullscreenchange', onFullscreen);
@@ -399,13 +481,22 @@ export function open(options = {}) {
 
   host.focus({ preventScroll: true });
   raf = requestAnimationFrame(frame);
-  say(TITLE + '. Press Enter or tap to start. Escape quits.');
+  ship.style.visibility = 'hidden';
+  dive();
+  requestAnimationFrame(() => host.classList.add('ftg-in'));
+  setTimeout(() => {
+    if (!current || closing) return;
+    checkGrid();
+    intro('title');
+  }, calm ? 300 : DIVE_MS * 0.8);
+  say(TITLE + ' is starting.');
 
   Object.defineProperties(current, Object.getOwnPropertyDescriptors({
     get state() { return state; },
     get game() { return game; },
     get warp() { return warp; },
-    get size() { return { w: W, h: H, cellPx, rows }; },
+    get lifting() { return lifting; },
+    get size() { return { gx, gy, NX, NY, cellPx }; },
     get field() { return term; },
   }));
   return current;

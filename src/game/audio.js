@@ -51,6 +51,10 @@ export function createAudio(ctx, muted) {
     life:     [0.3, () => [523, 659, 784, 1047].forEach((f, i) => tone('square', f, f, 0.09, 0.08, i * 0.07))],
     start:    [0.3, () => [262, 392, 523].forEach((f, i) => tone('square', f, f, 0.1, 0.08, i * 0.08))],
     tick:     [0.03, () => tone('square', 660, 660, 0.03, 0.06)],
+    merge:    [0.3, () => { tone('sine', 90, 25, 1.4, 0.45); hiss(300, 3000, 0.8, 0.25); }],
+    respawn:  [0.3, () => [392, 523, 659].forEach((f, i) => tone('triangle', f, f, 0.12, 0.08, i * 0.06))],
+    bombUp:   [0.3, () => [659, 784].forEach((f, i) => tone('square', f, f, 0.08, 0.07, i * 0.07))],
+    wave:     [1, () => tone('sawtooth', 110, 220, 0.5, 0.05)],
   };
 
   return {

@@ -1,84 +1,109 @@
-/* Paints the game state into terminal cells. All shapes are original.
-   The simulation works in units; UNIT of them make one cell. */
-import { UNIT } from './field.js';
+/* Paints the game state as lit dots of the terminal. All shapes are original.
+   Nothing is left behind from the last frame: the buffer is cleared first. */
+const TAU = Math.PI * 2;
 
-export function drawGame(d, g, cols, t, calm) {
-  const white = cols.white;
-  const at = (v) => v / UNIT;
+export function drawGame(d, g, pal, t, calm) {
+  const hues = [pal.raspberry, pal.coral, pal.teal, pal.white];
 
   for (const q of g.parts) {
-    const c = q.kind === 'pixel' || q.kind === 'player' ? cols.raspberry
-      : q.kind === 'fork' || q.kind === 'prong' || q.kind === 'glitch' ? cols.coral : cols.teal;
-    d.plot(at(q.x), at(q.y), c, Math.min(1, q.life * 2.4));
-  }
-
-  for (const h of g.holes) {
-    const x = at(h.x), y = at(h.y), r = at(h.r);
-    if (h.warm > 0) { d.circle(x, y, 2 + h.warm * 8, cols.teal, 0.7); continue; }
-    d.disc(x, y, r + 0.6, cols.void);       // the dead sector
-    // three arms of glyphs draining in
-    for (let arm = 0; arm < 3; arm++) for (let i = 0; i < 9; i++) {
-      const k = (i / 9 + t * (calm ? 0.15 : 0.45)) % 1;       // 0 outside, 1 swallowed
-      const rr = r + 1 + (1 - k) * (r * 1.8 + 5);
-      const a = (arm / 3) * Math.PI * 2 + k * 3.4 + t * 0.4;
-      d.plot(x + Math.cos(a) * rr, y + Math.sin(a) * rr, k > 0.7 ? white : cols.teal, 0.35 + k * 0.6);
-    }
-    // broken rim, warming to red the closer it is to bursting
-    const fed = h.mass / 8;
-    const rim = h.flash > 0 ? white : cols.coral.map((v, i) => v + (cols.raspberry[i] - v) * fed);
-    const n = Math.round(r * 9), turn = t * (0.6 + fed * 2.4);
-    for (let i = 0; i < n; i++) {
-      if ((i * 6 / n) % 1 > 0.68) continue;                   // six segments with gaps
-      const a = (i / n) * Math.PI * 2 - turn;
-      d.plot(x + Math.cos(a) * (r + 0.5), y + Math.sin(a) * (r + 0.5), rim);
-    }
-  }
-
-  for (const e of g.enemies) {
-    const x = Math.round(at(e.x)), y = Math.round(at(e.y)), flash = e.flash > 0;
-    const put = (dx, dy, c, k) => d.plot(x + dx, y + dy, flash ? white : c, k);
-    if (e.warm > 0) {                       // arriving: corners closing in
-      const r = Math.round(at(e.r) + e.warm * 4);
-      for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) d.plot(x + sx * r, y + sy * r, white, 0.6);
-      continue;
-    }
-    if (e.type === 'null') {                // hollow box; the slash goes as it takes hits
-      for (let i = -2; i <= 2; i++) { put(i, -2, cols.teal); put(i, 2, cols.teal); put(-2, i, cols.teal); put(2, i, cols.teal); }
-      if (e.hp > 1) put(0, 0, cols.teal, 0.85);
-      if (e.hp > 2) { put(-1, 1, cols.teal, 0.85); put(1, -1, cols.teal, 0.85); }
-    } else if (e.type === 'pixel') {        // a stuck pixel
-      for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) put(i, j, cols.raspberry);
-    } else if (e.type === 'fork') {
-      for (const [i, j] of [[0, 2], [0, 1], [0, 0], [-1, -1], [-2, -2], [1, -1], [2, -2]]) put(i, j, cols.coral);
-    } else if (e.type === 'prong') {
-      for (const [i, j] of [[0, 1], [0, 0], [-1, -1], [1, -1]]) put(i, j, cols.coral);
-    } else if (e.type === 'leak') {         // a growing puddle with a drip
-      const r = Math.max(2, Math.round(at(e.r)));
-      d.circle(x, y, r, flash ? white : cols.teal);
-      for (let i = -r + 1; i < r; i += 2) put(i, (i * i + Math.floor(t * 3)) % 3, cols.teal, 0.55);
-      put(0, r + 1 + (Math.floor(t * 4) % 3), cols.teal, 0.7);
-    } else if (e.type === 'glitch') {       // torn scan rows
-      const warn = e.clock > 1.7;
-      const j = (n) => (calm ? 0 : Math.round(Math.sin(Math.floor(t * (warn ? 24 : 9)) * 7.3 + n * 2.1) * (warn ? 2 : 0.8)));
-      for (let i = -2; i <= 1; i++) { put(i + j(0), -2, cols.coral); put(i + 1 + j(1), 0, cols.raspberry); put(i + j(2), 2, cols.coral); }
-    }
-  }
-
-  for (const s of g.shots) {
-    d.plot(at(s.x - s.vx * 0.016), at(s.y - s.vy * 0.016), white, 0.55);
-    d.plot(at(s.x), at(s.y), white);
+    const k = Math.min(1, q.life / (q.max * 0.6));
+    const c = hues[q.hue];
+    d.plot(q.x, q.y, c, (q.debris ? 0.85 : 1) * k);
   }
 
   for (const r of g.rings) {
     const fade = 1 - r.r / r.max;
-    d.circle(at(r.x), at(r.y), at(r.r), r.harm ? cols.coral : cols.teal, 0.3 + fade * 0.6);
-    if (r.harm) d.circle(at(r.x), at(r.y), Math.max(0, at(r.r) - 2), cols.raspberry, fade * 0.7);
+    d.circle(r.x, r.y, r.r, r.harm ? pal.white : pal.teal, 0.25 + fade * 0.7);
+    if (r.harm) d.circle(r.x, r.y, Math.max(0, r.r - 3), pal.coral, fade * 0.6);
   }
 
-  const p = g.player;
-  if (p.dead <= 0 && !g.over) {
-    // slow blink while invulnerable (2.5 Hz, under the flashing threshold)
-    const k = p.inv > 0 && Math.floor(t * 5) % 2 ? 0.5 : 1;
-    d.heart(at(p.x), at(p.y), cols, { small: true, k });
+  for (const h of g.holes) {
+    if (h.warm > 0) {          // opening: a ring of dots falling inwards
+      const k = h.warm / 1.4;
+      d.poly(h.x, h.y, 3 + k * 16, 18, t * 3, pal.white, 0.3 + (1 - k) * 0.6);
+      continue;
+    }
+    const fed = h.mass / 14;
+    const rim = h.flash > 0 ? pal.white : pal.coral.map((v, i) => v + (pal.raspberry[i] - v) * fed);
+    // broken event horizon, spinning faster as it feeds
+    const n = Math.round(h.r * 7);
+    for (let i = 0; i < n; i++) {
+      if ((i * 5 / n) % 1 > 0.7) continue;
+      const a = (i / n) * TAU + h.spin;
+      d.plot(h.x + Math.cos(a) * (h.r + 0.6), h.y + Math.sin(a) * (h.r + 0.6), rim, 0.95);
+    }
+  }
+
+  for (const e of g.enemies) {
+    const warm = e.warm > 0;
+    const a = warm ? 0.25 + 0.35 * (Math.sin(t * 40 + e.clock) > 0 ? 1 : 0) : 1;
+    const grow = (warm ? 1 + e.warm * 1.6 : 1) * 1.35;
+    const f = (c) => (e.flash > 0 ? pal.white : c);
+    const x = e.x, y = e.y;
+    switch (e.type) {
+      case 'drift': {          // four-armed pinwheel
+        for (let k = 0; k < 4; k++) {
+          const an = e.spin * 1.5 + (k * TAU) / 4, r = 3.4 * grow;
+          const ex = x + Math.cos(an) * r, ey = y + Math.sin(an) * r;
+          d.line(x, y, ex, ey, f(pal.lilac), a);
+          d.plot(ex + Math.cos(an + 1.6) * 1.4, ey + Math.sin(an + 1.6) * 1.4, f(pal.lilac), a);
+        }
+        break;
+      }
+      case 'seek': {           // breathing diamond
+        const r = (3.4 + Math.sin(e.age * 6) * 0.6) * grow;
+        d.poly(x, y, r, 4, 0, f(pal.coral), a);
+        d.plot(x, y, f(pal.white), a);
+        break;
+      }
+      case 'dodge': {          // box with a cross
+        const r = 3.8 * grow;
+        d.poly(x, y, r, 4, Math.PI / 4, f(pal.teal), a);
+        const s = r * 0.45;
+        d.line(x - s, y - s, x + s, y + s, f(pal.teal), a);
+        d.line(x - s, y + s, x + s, y - s, f(pal.teal), a);
+        break;
+      }
+      case 'split': {          // two counter-turning squares
+        const r = 4.2 * grow;
+        d.poly(x, y, r, 4, e.spin, f(pal.raspberry), a);
+        d.poly(x, y, r * 0.5, 4, -e.spin * 1.7, f(pal.coral), a);
+        break;
+      }
+      case 'shard':
+        d.poly(x, y, 2.4 * grow, 3, e.spin * 3, f(pal.raspberry), a);
+        break;
+      case 'bounce': {         // chevron along its line of travel
+        const m = Math.hypot(e.vx, e.vy) || 1, ux = e.vx / m, uy = e.vy / m;
+        const tx = x + ux * 3.4, ty = y + uy * 3.4;
+        d.line(tx, ty, x - ux * 2.4 - uy * 2.8, y - uy * 2.4 + ux * 2.8, f(pal.coral), a);
+        d.line(tx, ty, x - ux * 2.4 + uy * 2.8, y - uy * 2.4 - ux * 2.8, f(pal.coral), a);
+        d.line(tx, ty, x - ux * 1.5, y - uy * 1.5, f(pal.white), a * 0.8);
+        break;
+      }
+      case 'worm': {
+        e.tail.forEach((s, i) => {
+          const k = 1 - i / e.tail.length;
+          d.plot(s.x, s.y, i % 3 ? pal.teal : pal.coral, a * (0.45 + k * 0.55));
+        });
+        d.poly(x, y, 2.8 * grow, 4, 0, f(pal.teal), a);
+        d.plot(x, y, f(pal.raspberry), a);
+        break;
+      }
+      case 'spark': {
+        const on = calm || Math.sin(t * 30 + e.clock * 5) > -0.3;
+        d.plot(x, y, pal.white, a);
+        d.plot(x + 1, y, on ? pal.coral : pal.white, a * 0.8);
+        d.plot(x, y + 1, on ? pal.coral : pal.white, a * 0.8);
+        break;
+      }
+    }
+  }
+
+  for (const s of g.shots) {
+    const m = Math.hypot(s.vx, s.vy) || 1, ux = s.vx / m, uy = s.vy / m;
+    d.plot(s.x, s.y, pal.white, 1);
+    d.plot(s.x - ux, s.y - uy, pal.white, 0.9);
+    d.plot(s.x - ux * 2, s.y - uy * 2, pal.coral, 0.55);
   }
 }

@@ -1238,6 +1238,7 @@ function hexToRgb(hex, fallback){
 // must not take the whole reveal down with it.
 function safeQuery(sel){
   if(!sel) return null;
+  if(sel.nodeType===1) return sel;   // an element may be passed directly
   try{ return document.querySelector(sel); }
   catch(e){ console.warn('[faulty-terminal] ignoring invalid selector:', sel); return null; }
 }
@@ -2798,6 +2799,18 @@ function createInstance(ctn, opts){
     relayout, setFieldProgress, setLogoProgress, setDegaussProgress, setLogoVisible, resolveLogo,
     holdFullScale, reducedMotion, logoTimeline, liftTimeline,
     suspend(){ suspended=true; stop(); }, resume(){ if(suspended){ suspended=false; start(); } },
+    // container px (y down) <-> cell units (y up, continuous), on the glass as it is now
+    cellGrid(){ return gridCells(); },
+    toCell(x,y){
+      const W=ctn.clientWidth||1, H=ctn.clientHeight||1, S=canvasScale(), k=curvNow();
+      const u=0.5+(x-W/2)/(S*W), v=0.5-(y-H/2)/(S*H), b=k?barrelUv(u,v,k):[u,v], g=gridCells();
+      return [b[0]*g[0], b[1]*g[1]];
+    },
+    toScreen(cx,cy){
+      const W=ctn.clientWidth||1, H=ctn.clientHeight||1, S=canvasScale(), g=gridCells();
+      const v=invBarrel(cx/g[0], cy/g[1]);
+      return [(v[0]-0.5)*S*W+W/2, (0.5-v[1])*S*H+H/2];
+    },
     destroy(){ suspended=true; stop(); const lose=gl.getExtension('WEBGL_lose_context'); if(lose) lose.loseContext(); gl.canvas.remove(); },
     pulsePreview, setPulsePeak, getPulsePeak, get overscanScale(){ return overscanOn ? osScale : 0; },
     get pulseLevel(){ return PULSE.k; },
@@ -3917,7 +3930,10 @@ function retrigger(target){
 /** One instance with exactly these options, outside init() and the debug panel. */
 function mount(ctn, options){
   injectStyle();
-  return createInstance(ctn, Object.assign({}, DEFAULTS, options));
+  const o = Object.assign({}, DEFAULTS, options);
+  // a lift resolve uses the tuned lift timings unless options.lift says otherwise
+  if(o.logoLift) Object.assign(o, LIFT_DEFAULTS, options.lift || null);
+  return createInstance(ctn, o);
 }
 const API = { version: VERSION, init, retrigger, mount, instances, defaults: DEFAULTS, tuning: TUNING };
 if(typeof window !== 'undefined'){

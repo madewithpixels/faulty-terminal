@@ -37,8 +37,11 @@
     open = true;
     const host = document.body.appendChild(document.createElement('div'));
     host.tabIndex = -1;
-    host.textContent = 'LOADING…';
-    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#101a1d;color:#3dc096;display:flex;align-items:center;justify-content:center;font:14px monospace;';
+    // transparent while the file loads: the page dives into the glass once it is here
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:flex-end;justify-content:center;padding-bottom:24px;color:#3dc096;font:12px monospace;';
+    const wait = setTimeout(() => { host.textContent = 'LOADING…'; }, 400);
+    const t = options && options.from, r = t && t.getBoundingClientRect && t.getBoundingClientRect();
+    const origin = r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
 
     // these two only work inside the click itself, before the file arrives
     let audioContext = null;
@@ -47,11 +50,15 @@
 
     const closed = () => { open = false; pages('resume'); window.dispatchEvent(new CustomEvent('faulty-terminal:game-closed')); };
     return fetchGame().then(() => {
-      host.style.cssText = '';
+      clearTimeout(wait);
+      host.textContent = '';
       pages('suspend');
-      return window.FaultyTerminalGame.open(Object.assign({ host, audioContext, onClose: closed }, options));
+      return window.FaultyTerminalGame.open(Object.assign({ host, audioContext, onClose: closed, origin }, options));
     }).catch((e) => {
+      clearTimeout(wait);
       console.error('[faulty-terminal]', e);
+      host.style.background = '#101a1d';
+      host.style.alignItems = 'center';
       host.textContent = 'The game did not load. Tap to go back.';
       host.addEventListener('click', () => {
         host.remove(); open = false;
@@ -65,7 +72,7 @@
     const t = e.target && e.target.closest && e.target.closest(SELECTOR);
     if (!t) return;
     e.preventDefault();
-    play();
+    play({ from: t });
   });
 
   // no graphics hardware: don't offer a present that can't be unwrapped
