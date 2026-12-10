@@ -17,7 +17,7 @@ const TUNING = {
   rippleBrightness: 0.10,
   rippleBrightnessFalloff: 0.14,
   rippleFadeOut: 375,
-  rippleCurve: 1, // 0 linear · 1 ease in-out · 2 ease out · 3 expo out · 4 cubic in-out · 5 quart in-out
+  rippleCurve: 1, // 0 linear · 1 ease in-out · 2 ease out · 3 expo out · 4 cubic in-out
   rippleReach: 2.50,
   // ripple shape
   rippleRingWidth: 0.31,
@@ -283,7 +283,7 @@ const SLIDERS = [
   ['rippleBrightness', 'uRippleBrightness', 'glyph boost', 0.0, 4.0, 0.05, 'RIPPLE'],
   ['rippleBrightnessFalloff','uRippleBrightnessFalloff','glow width', 0.01, 1.5, 0.01, 'RIPPLE'],
   ['rippleFadeOut', null, 'trail fade (ms)', 0, 800, 25, 'RIPPLE'],
-  ['rippleCurve', null, 'speed curve', 0, 5, 1, 'RIPPLE', 'select'],
+  ['rippleCurve', null, 'speed curve', 0, 4, 1, 'RIPPLE', 'select'],
   ['rippleReach', 'uRippleReach', 'reach', 0.5, 5.0, 0.05, 'RIPPLE'],
   ['rippleRingWidth', 'uRippleRingWidth', 'colour ring width', 0.0, 1.5, 0.01, 'RIPPLE SHAPE'],
   ['rippleAspect', 'uRippleAspect', 'shape (wide ↔ tall)', 0.3, 3.0, 0.01, 'RIPPLE SHAPE'],
@@ -372,7 +372,7 @@ const SLIDERS = [
 const SELECT_OPTIONS = {
   blendMode: ['screen','add','overlay','soft'],
   brandMode: ['off','whole field','gradient sweep','per glyph'],
-  rippleCurve: ['linear','ease in-out','ease out','expo out','cubic in-out','quart in-out'],
+  rippleCurve: ['linear','ease in-out','ease out','expo out','cubic in-out'],
   rippleColorMode: ['vertical','horizontal','radial bands','around origin','over time','per glyph'],
 };
 const vertexShader = `
@@ -2554,7 +2554,7 @@ function createInstance(ctn, opts){
       if(changed) applySize();
     }
   }
-  // ripple speed curve: 0 linear · 1 ease in-out (v1.12) · 2 ease out · 3 expo out · 4 cubic in-out · 5 quart in-out (v1.17)
+  // ripple speed curve: 0 linear · 1 ease in-out (v1.12) · 2 ease out · 3 expo out · 4 cubic in-out
   function rippleEaseFn(x){
     if(opts.rippleEase===false) return x;
     const c=Math.round(Number(opts.rippleCurve??1));
@@ -2562,7 +2562,6 @@ function createInstance(ctn, opts){
     if(c===2) return 1-Math.pow(1-x,3);
     if(c===3) return x>=1?1:1-Math.pow(2,-10*x);
     if(c===4) return x<0.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2;
-    if(c===5) return x<0.5?8*x*x*x*x:1-Math.pow(-2*x+2,4)/2;
     return x<0.5?2*x*x:1-Math.pow(-2*x+2,2)/2;
   }
   let lastTf=null;

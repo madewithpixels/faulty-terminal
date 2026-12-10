@@ -1,9 +1,5 @@
 # Changelog
 
-## 1.17.0 — a stronger ripple curve
-
-- `rippleCurve: 5` (quart in-out): a slow start, a fast middle and a long settle. The default is unchanged.
-
 ## 1.15.0 — text mask: knock an element's text out of the field (branch `feature/text-mask`)
 
 - New options, off by default: `maskText` (selector), `maskFill` (0.25), `maskDelayMs` (600), `maskInMs` (1100).
