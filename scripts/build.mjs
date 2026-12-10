@@ -1,5 +1,6 @@
 import * as esbuild from 'esbuild';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url)));
 const version = pkg.version;
@@ -20,6 +21,23 @@ const shared = {
   legalComments: 'none',
   logLevel: 'info',
 };
+
+// The game is its own file, fetched on demand. It is built first so that its
+// hash can be baked into the main script, which then refuses a changed copy.
+const game = {
+  ...shared,
+  entryPoints: ['src/game/index.js'],
+  outfile: 'dist/faulty-terminal.game.min.js',
+  format: 'iife',
+  banner: { js: `/*! faulty-terminal game v${version} | (c) madewithpixels */` },
+};
+mkdirSync('dist', { recursive: true });
+let gameSri = '';
+if (!watch) {
+  await esbuild.build(game);
+  gameSri = 'sha384-' + createHash('sha384').update(readFileSync('dist/faulty-terminal.game.min.js')).digest('base64');
+}
+shared.define = { ...shared.define, __FT_GAME_SRI__: JSON.stringify(gameSri) };
 
 const builds = [
   // Drop-in for Webflow / plain HTML: <script src="..."></script>
@@ -44,7 +62,7 @@ function writeStandaloneEmbed() {
 }
 
 if (watch) {
-  for (const cfg of builds) (await esbuild.context(cfg)).watch();
+  for (const cfg of [game, ...builds]) (await esbuild.context(cfg)).watch();
   console.log('watching…');
 } else {
   await Promise.all(builds.map((cfg) => esbuild.build(cfg)));

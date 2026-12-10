@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>faulty-terminal: game demo</title>
+<style>
+  :root { --slate: #2b464e; --teal: #3dc096; --coral: #f28745; --raspberry: #e84f5c; }
+  body { margin: 0; background: var(--slate); color: #e9f4f0; font: 16px/1.5 system-ui, sans-serif; }
+  .faulty-terminal { position: fixed; inset: 0; }
+  main { position: relative; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 24px; box-sizing: border-box; }
+  h1 { margin: 0; font-size: 2rem; }
+  button { font: inherit; padding: 14px 22px; border-radius: 8px; border: 0; background: var(--coral); color: #101a1d; cursor: pointer; }
+</style>
+</head>
+<body>
+<!-- stands in for /contact-success -->
+<div class="faulty-terminal" data-ft-reveal="fade" data-ft-debug-panel="false"></div>
+<main>
+  <h1>Thanks for getting in touch</h1>
+  <p>Here is a little something while you wait.</p>
+  <button type="button" data-ft-game>Open your present</button>
+</main>
+<script>
+  window.FaultyTerminalConfig = { debugPanel: false };
+  // ?soft lets the demo run without graphics hardware (used for automated checks)
+  if (location.search.includes('soft')) window.FaultyTerminalConfig.gameAllowSoftware = true;
+</script>
+<script src="../dist/faulty-terminal.min.js"></script>
+<script>
+  // the launcher passes options through, so the demo can relax the hardware check
+  if (location.search.includes('soft')) {
+    document.addEventListener('click', function (e) {
+      if (e.target.closest('[data-ft-game]')) { e.stopImmediatePropagation(); window.FaultyTerminal.playGame({ allowSoftware: true }); }
+    }, true);
+  }
+</script>
+</body>
+</html>

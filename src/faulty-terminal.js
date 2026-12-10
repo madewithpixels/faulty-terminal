@@ -2677,7 +2677,9 @@ function createInstance(ctn, opts){
     if(logoHandoffPending){ logoHandoffPending=false; finishLogo(false); }
     if(deferred) stop();   // deferLoop: that was the one primer frame
   }
+  let suspended=false;   // true while the game covers the page
   function start(){
+    if(suspended) return;
     if(deferred && isReady) return;
     if(!running && onScreen && tabVisible){
       running=true; fpsWindowStart=0; fpsCount=0;
@@ -2789,6 +2791,7 @@ function createInstance(ctn, opts){
   const api = { ctn, opts, setParam, getParam, retrigger, ready, hasRipple: opts.ripple,
     relayout, setFieldProgress, setLogoProgress, setDegaussProgress, setLogoVisible, resolveLogo,
     holdFullScale, reducedMotion, logoTimeline, liftTimeline,
+    suspend(){ suspended=true; stop(); }, resume(){ if(suspended){ suspended=false; start(); } },
     pulsePreview, setPulsePeak, getPulsePeak, get overscanScale(){ return overscanOn ? osScale : 0; },
     get pulseLevel(){ return PULSE.k; },
     get cellSize(){ return resolveCellPx(); } };
