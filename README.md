@@ -402,6 +402,8 @@ colour and offset, so the field shimmers between all three at once.
 | `brightness` | `0.15` | Overall field brightness |
 | `glyphGamma` | `3.60` | Glyph contrast curve |
 | `scanlineIntensity` | `1.00` | Scanline strength |
+| `scanlineBarDepth` | `0.4` | Strength of the rolling CRT bar (0 = none) |
+| `scanlineBarSpeed` | `20` | Rolling bar speed; passes per second = speed × timeScale ÷ 3 |
 | `glitchAmount` | `1.90` | Horizontal glitch displacement |
 | `flickerAmount` | `1.10` | Flicker intensity |
 | `noiseAmp` | `1.00` | Noise field amplitude |
@@ -587,3 +589,7 @@ WebGL) the container shows its painted background and gets `.ft-static`.
 
 Derived from **React Bits** by **David Haz** (MIT + Commons Clause). See [NOTICE.md](./NOTICE.md).
 Dependency: [`ogl`](https://github.com/oframe/ogl) (MIT), bundled into `dist/`.
+
+## Reduced motion
+
+With `prefers-reduced-motion: reduce` the field is a still frame: no field animation, no cursor or tilt response.

@@ -79,6 +79,8 @@ const TUNING = {
   brightness: 0.10,
   glyphGamma: 3.60,
   scanlineIntensity: 0.80,
+  scanlineBarDepth: 0.40,  // how much brighter the rolling bar is than the rest
+  scanlineBarSpeed: 20.0,  // rolling bar speed; passes per second = speed x timeScale / 3
   glitchAmount: 0.70,
   flickerAmount: 1.55,
   noiseAmp: 1.00,
@@ -333,6 +335,8 @@ const SLIDERS = [
   ['brightness', 'uBrightness', 'brightness', 0.1, 2.0, 0.05, 'FIELD'],
   ['glyphGamma', 'uGlyphGamma', 'glyph gamma', 0.5, 4.0, 0.1, 'FIELD'],
   ['scanlineIntensity', 'uScanlineIntensity', 'scanlines', 0.0, 2.0, 0.05, 'FIELD'],
+  ['scanlineBarDepth', 'uBarDepth', 'bar depth', 0.0, 1.0, 0.05, 'FIELD'],
+  ['scanlineBarSpeed', 'uBarSpeed', 'bar speed', 0.0, 40.0, 1.0, 'FIELD'],
   ['glitchAmount', 'uGlitchAmount', 'glitch', 0.0, 4.0, 0.1, 'FIELD'],
   ['flickerAmount', 'uFlickerAmount', 'flicker', 0.0, 2.0, 0.05, 'FIELD'],
   ['noiseAmp', 'uNoiseAmp', 'noise', 0.0, 3.0, 0.05, 'FIELD'],
@@ -385,6 +389,8 @@ uniform float uScale;
 uniform vec2 uGridMul;
 uniform float uDigitSize;
 uniform float uScanlineIntensity;
+uniform float uBarDepth;
+uniform float uBarSpeed;
 uniform float uGlitchAmount;
 uniform float uFlickerAmount;
 uniform float uNoiseAmp;
@@ -686,7 +692,7 @@ float window = 1.0 / (1.0 + 50.0 * y * y);
 return sin(look.y * 20.0 + iTime) * 0.0125 * onOff(4.0, 2.0, 0.8) * (1.0 + cos(iTime * 60.0)) * window;
 }
 vec3 getColor(vec2 p){
-float bar = step(mod(p.y + time * 20.0, 1.0), 0.2) * 0.4 + 1.0;
+float bar = step(mod(p.y + time * uBarSpeed, 1.0), 0.2) * uBarDepth + 1.0;
 bar *= uScanlineIntensity;
 float disp = displace(p); p.x += disp;
 if (uGlitchAmount != 1.0){ p.x += disp * (uGlitchAmount - 1.0); }
@@ -1392,6 +1398,9 @@ function createInstance(ctn, opts){
     startedAt:0, el:null, pix:null, cell:[0,0], anchor:[0,0], cv:null, ctx:null, dpr:1, W:0, H:0, promise:null, done:null };
   const gateOn = opts.rippleGate === false || logoOn || liftOn;
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Reduced motion: the field is a still picture. The clock stays at 0 (below)
+  // and the screen does not follow the cursor or the phone's tilt.
+  if(reducedMotion){ opts.tiltReact=false; opts.mouseReact=false; }
   const featureUniforms = {};
   if(gridOn) featureUniforms.uGridShift = {value:new Float32Array([0,0])};
   if(gateOn) featureUniforms.uRippleGate = {value:(opts.rippleGate === false || liftOn) ? 0 : 1};
@@ -1436,6 +1445,8 @@ function createInstance(ctn, opts){
       uGridMul:{value:new Float32Array(opts.gridMul)},
       uDigitSize:{value:opts.digitSize},
       uScanlineIntensity:{value:opts.scanlineIntensity},
+      uBarDepth:{value:opts.scanlineBarDepth},
+      uBarSpeed:{value:opts.scanlineBarSpeed},
       uGlitchAmount:{value:opts.glitchAmount},
       uFlickerAmount:{value:opts.flickerAmount},
       uNoiseAmp:{value:opts.noiseAmp},
@@ -2559,7 +2570,7 @@ function createInstance(ctn, opts){
     if(t-lastFrame<(warmActive?(lastFrame?warmInterval:0):frameInterval)) return;
     lastFrame=t;
     autoTune(t);
-    if(!opts.pause) program.uniforms.iTime.value=(t*0.001+timeOffset)*opts.timeScale;
+    if(!opts.pause && !reducedMotion) program.uniforms.iTime.value=(t*0.001+timeOffset)*opts.timeScale;
     if(maskOn) maskStep(t);
     if(opts.ripple && rippleTriggered){
       const rawRp=Math.min((t-rippleStartTime)/rippleDurationRef,1.0);
@@ -2853,6 +2864,8 @@ const HELP = {
   brightness: 'Overall glyph brightness.',
   glyphGamma: 'Contrast of the glyphs: higher = only the strongest glyphs light, the rest fall to the slate.',
   scanlineIntensity: 'Strength of the horizontal scanlines.',
+  scanlineBarDepth: 'How strong the rolling CRT bar is. 0 = no bar.',
+  scanlineBarSpeed: 'How fast the bars roll. Passes per second = speed x time scale / 3.',
   glitchAmount: 'Horizontal sync glitches (the occasional sideways jump).',
   flickerAmount: 'How often those glitches flicker on.',
   noiseAmp: 'Strength of the slow noise that decides which glyphs are lit.',
