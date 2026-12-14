@@ -191,8 +191,11 @@ export function open(options = {}) {
   const paintMute = () => { muteBtn.textContent = audio.muted ? '♪̸' : '♪'; muteBtn.setAttribute('aria-pressed', String(audio.muted)); };
   paintMute();
 
+  // how loud the tune sits under each screen
+  const MUSIC = { intro: 0.55, title: 0.55, play: 1, pause: 0.2, over: 0.4, entry: 0.4, table: 0.5 };
   function setState(s) {
     state = s; since = 0;
+    audio.music(MUSIC[s] ?? 0.5);
     host.dataset.state = s;
     bombBtn.hidden = !(s === 'play' && coarse);
     pauseBtn.hidden = !(s === 'play' || s === 'pause');

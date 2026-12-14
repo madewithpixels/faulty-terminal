@@ -1,6 +1,16 @@
 /* All sound is synthesised: no files. */
+import { songEngine } from './sid.js';
+
+// The tune runs in an AudioWorklet built from songEngine's own source.
+const WORKLET = `const songEngine = ${songEngine.toString()};
+class FtgMusic extends AudioWorkletProcessor {
+  constructor() { super(); this.song = songEngine(sampleRate); this.song.setVolume(0.55); }
+  process(inputs, outputs) { const o = outputs[0]; this.song.fill(o[0], o[1] || o[0], o[0].length); return true; }
+}
+registerProcessor('ftg-music', FtgMusic);`;
+
 export function createAudio(ctx, muted) {
-  let out = null, noise = null, hum = null, last = {};
+  let out = null, noise = null, hum = null, last = {}, tune = null;
   if (ctx) {
     out = ctx.createGain();
     out.gain.value = muted ? 0 : 0.5;
@@ -77,6 +87,25 @@ export function createAudio(ctx, muted) {
         hum = { o, g };
       }
       hum.g.gain.setTargetAtTime(Math.min(0.2, level), ctx.currentTime, 0.2);
+    },
+    /** The music: 0 silent … 1 full. Starts the tune on first use; it then runs on, looping. */
+    music(level) {
+      if (!ctx || !ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return;
+      if (!tune) {
+        if (!level) return;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        g.connect(out);
+        tune = { g, node: null };
+        const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+        ctx.audioWorklet.addModule(url).then(() => {
+          URL.revokeObjectURL(url);
+          if (ctx.state === 'closed') return;
+          tune.node = new AudioWorkletNode(ctx, 'ftg-music', { numberOfInputs: 0, outputChannelCount: [2] });
+          tune.node.connect(g);
+        }).catch(() => {});
+      }
+      tune.g.gain.setTargetAtTime(level * 0.75, ctx.currentTime, 0.25);
     },
     setMuted(m) { muted = m; if (out) out.gain.value = m ? 0 : 0.5; },
     get muted() { return muted; },
