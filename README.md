@@ -243,10 +243,7 @@ enabled. Turn it off for a given site with
 the URL or a `data-ft-debug` attribute still brings it back on demand.
 Backtick (`` ` ``) toggles it; × or Escape closes it.
 
-It is also an easter egg for visitors, so it has two tabs (v1.18.0). The one last used is remembered:
-
-- **what's this?** — a description of the controls (`src/about.js`)
-- **every dial** — the full tuning controls described below
+It is also an easter egg for visitors, titled **Faulty Terminal Controls**.
 
 With more than one terminal on a page, **◀ ▶** switches between them. The
 selected instance is outlined on the page and named in the panel header after
