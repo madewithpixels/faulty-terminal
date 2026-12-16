@@ -11,7 +11,7 @@
 .ftg-root.ftg-out .ftg-ship, .ftg-root.ftg-out .ftg-bar, .ftg-root.ftg-out .ftg-bomb { opacity: 0; transition: opacity .2s ease; }
 .ftg-root .ftg-ship { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; display: grid; gap: 1px;
   grid-template-columns: repeat(9, var(--px, 4px)); grid-template-rows: repeat(7, var(--px, 4px)); will-change: transform;
-  filter: drop-shadow(0 0 1px #0b1a1e) drop-shadow(0 calc(var(--px, 4px) * .8) calc(var(--px, 4px) * .9) rgba(6, 16, 20, .9)); }
+  filter: drop-shadow(calc(var(--px, 4px) * .5) 0 0 rgba(7, 15, 19, var(--ftg-key, .6))) drop-shadow(calc(var(--px, 4px) * -.5) 0 0 rgba(7, 15, 19, var(--ftg-key, .6))) drop-shadow(0 calc(var(--px, 4px) * .5) 0 rgba(7, 15, 19, var(--ftg-key, .6))) drop-shadow(0 calc(var(--px, 4px) * -.5) 0 rgba(7, 15, 19, var(--ftg-key, .6))); }
 .ftg-root .ftg-ship i { display: block; width: var(--px, 4px); height: var(--px, 4px); border-radius: 1px; }
 .ftg-root .ftg-ship .ftg-r { background: var(--raspberry, #E84F5C); }
 .ftg-root .ftg-ship .ftg-c { background: var(--coral, #F28745); }
@@ -26,6 +26,7 @@
 .ftg-root .ftg-btn[hidden] { display: none; }
 .ftg-root .ftg-btn:focus-visible { outline: 2px solid #3dc096; outline-offset: 2px; }
 .ftg-root .ftg-bomb { z-index: 3; position: absolute; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: 76px; height: 48px; border-color: #f28745; }
+.ftg-root .ftg-charge { z-index: 3; position: absolute; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(96px); width: 76px; height: 48px; border-color: #3dc096; }
 .ftg-root .ftg-stick { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 .ftg-root .ftg-stick::before, .ftg-root .ftg-stick i { content: ''; position: absolute; border-radius: 50%; }
 .ftg-root .ftg-stick::before { width: 108px; height: 108px; left: -54px; top: -54px; border: 2px dashed rgba(61, 192, 150, .55); }
@@ -34,3 +35,8 @@
 .ftg-root .ftg-fire i { background: rgba(242, 135, 69, .38); border-color: #f28745; }
 .ftg-root .ftg-stick[hidden] { display: none; }
 .ftg-root .ftg-msg { position: absolute; left: 24px; right: 24px; top: 40%; margin: 0; text-align: center; color: #e9f4f0; }
+
+.ftg-root .ftg-hud { z-index: 3; position: absolute; left: calc(14px + env(safe-area-inset-left)); top: calc(12px + env(safe-area-inset-top)); pointer-events: none; image-rendering: pixelated;
+  filter: drop-shadow(1px 0 0 rgba(7, 15, 19, .8)) drop-shadow(-1px 0 0 rgba(7, 15, 19, .8)) drop-shadow(0 1px 0 rgba(7, 15, 19, .8)) drop-shadow(0 -1px 0 rgba(7, 15, 19, .8)); }
+.ftg-root .ftg-hud[hidden] { display: none; }
+.ftg-root.ftg-out .ftg-hud { opacity: 0; transition: opacity .2s ease; }

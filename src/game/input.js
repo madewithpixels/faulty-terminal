@@ -8,7 +8,7 @@ export function createInput(root, onAction) {
   const held = new Set();
   const sticks = { move: null, fire: null };
   let padPrev = [];
-  let bomb = false;
+  let bomb = false, charge = false;
 
   const knob = (cls) => {
     const base = document.createElement('div');
@@ -41,6 +41,7 @@ export function createInput(root, onAction) {
     else if (e.code === 'KeyP') onAction('pause');
     else if (e.code === 'KeyM') onAction('mute');
     else if (e.code === 'Space') { bomb = true; onAction('confirm'); }
+    else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') charge = true;
     else if (e.code === 'Enter' || e.code === 'NumpadEnter') onAction('confirm');
     else {
       const v = MOVE[e.code] || FIRE[e.code];
@@ -84,7 +85,7 @@ export function createInput(root, onAction) {
   function up(e) {
     for (const side of ['move', 'fire']) if (sticks[side] && sticks[side].id === e.pointerId) { sticks[side] = null; paint(side); }
   }
-  function reset() { held.clear(); sticks.move = sticks.fire = null; bomb = false; paint('move'); paint('fire'); }
+  function reset() { held.clear(); sticks.move = sticks.fire = null; bomb = false; paint('move'); paint('fire'); charge = false; }
 
   addEventListener('keydown', keydown, true);
   addEventListener('keyup', keyup, true);
@@ -108,6 +109,7 @@ export function createInput(root, onAction) {
   return {
     reset,
     pressBomb() { bomb = true; },
+    pressCharge() { charge = true; },
     /** Gamepad buttons only raise events when polled, once per frame. */
     poll() {
       const p = pad();
@@ -118,6 +120,7 @@ export function createInput(root, onAction) {
       if (hit(9)) onAction('pause');
       if (hit(8)) onAction('quit');
       if (hit(4) || hit(5) || hit(6) || hit(7)) bomb = true;
+      if (hit(1)) charge = true;
       if (hit(12)) onAction('up');
       if (hit(13)) onAction('down');
       if (hit(14)) onAction('left');
@@ -144,8 +147,8 @@ export function createInput(root, onAction) {
         if (lx || ly) { mx = lx; my = ly; }
         if (rx || ry) { fx = rx; fy = ry; }
       }
-      const out = { mx, my, fx, fy, bomb };
-      bomb = false;
+      const out = { mx, my, fx, fy, bomb, charge };
+      bomb = false; charge = false;
       return out;
     },
     destroy() {

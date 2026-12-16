@@ -9,6 +9,7 @@ uniform vec2 uDotN, uCellN, uGridN, uMeshN;
 uniform float uField;
 uniform vec4 uShip;
 uniform vec4 uHole0, uHole1, uHole2, uHole3;
+uniform vec4 uLook;
 `;
 
 const BEND = `vec2 gGrid = uGridMul * 15.0;
@@ -22,15 +23,17 @@ gc += vec2(-gOff.x, gOff.y) / 5.0;
 }
 // a black hole: the field is dragged in towards it and wound round it
 #define FT_HOLE(h) if(h.z > 0.0){ \
-vec2 d = gc0 - h.xy; float r = length(d) + 0.0001, R = h.w; \
+vec2 d = gc0 - h.xy; if(uLook.x > 0.5) d = floor(d * uLook.x + 0.5) / uLook.x; float r = length(d) + 0.0001, R = h.w; \
 float fall = exp(-r * r / (R * R * 22.0)); \
 float pull = h.z * fall * R * R * 2.4 / (r * r * 0.55 + R * R * 0.45); \
 float ang = h.z * fall * (2.2 * R / (r + R * 0.3) + iTime * 2.4 * R * R / (r * r * 0.5 + R * R)); \
 float cs = cos(ang), sn = sin(ang); \
 gc += vec2(d.x * cs - d.y * sn, d.x * sn + d.y * cs) * (1.0 + pull) - d; \
-gDark = max(gDark, (1.0 - smoothstep(R * 0.8, R * 1.12, r)) * min(1.0, h.z * 1.5)); \
+float tear = fract(sin(floor(gc0.y * 4.0) * 12.9898 + floor(iTime * 9.0) * 78.233) * 43758.5453); \
+gc.x += step(0.8, tear) * uLook.y * R * 0.45 * fall * min(1.0, h.z); \
+gDark = max(gDark, (1.0 - smoothstep(R * 0.8, R * 1.12, r)) * min(1.0, h.z * 1.5 * uLook.z)); \
 float band = (r - R * 1.3) / (R * 0.35); \
-gRing += brandColor(atan(d.y, d.x) * 0.477 + iTime * (1.5 + h.z)) * exp(-band * band) * h.z * 0.55; }
+gRing += brandColor(atan(d.y, d.x) * 0.477 + iTime * (1.5 + h.z)) * exp(-band * band) * h.z * 0.55 * uLook.w; }
 FT_HOLE(uHole0)
 FT_HOLE(uHole1)
 FT_HOLE(uHole2)
@@ -45,13 +48,6 @@ float keepF = texture2D(uCells, (cellAt + 0.5) / uCellN).a;
 col = mix(uBgColor, col, uField * keepF);
 col = mix(col, vec3(0.012, 0.018, 0.022), gDark);
 col = 1.0 - (1.0 - col) * (1.0 - clamp(gRing, 0.0, 1.0));
-// the ship's shadow: a defined dark disc in the glass under the heart, softer beyond
-if(uShip.w > 0.0){
-float sr = length((gc0 - uShip.xy) * vec2(1.0, 1.0)), SR = uShip.z;
-float core = 1.0 - smoothstep(SR * 0.9, SR, sr);
-float skirt = 1.0 - smoothstep(SR, SR * 1.6, sr);
-col = mix(col, vec3(0.03, 0.06, 0.07), uShip.w * max(core * 0.55, skirt * 0.22));
-}
 // game dots sit on their own even lattice, five to a cell, gaps between them
 vec2 dl = gc0 * 5.0;
 vec2 di = floor(dl), df = fract(dl);
@@ -101,7 +97,7 @@ export function createLayer() {
         uDots: { value: textures.dots }, uGlyphs: { value: textures.glyphs }, uCells: { value: textures.cells }, uWarp: { value: textures.warp },
         uDotN: { value: new Float32Array([1, 1]) }, uCellN: { value: new Float32Array([1, 1]) },
         uGridN: { value: new Float32Array([1, 1]) }, uMeshN: { value: new Float32Array([1, 1]) },
-        uField: { value: 1 }, uShip: { value: new Float32Array(4) }, uHole0: { value: holes[0] }, uHole1: { value: holes[1] }, uHole2: { value: holes[2] }, uHole3: { value: holes[3] },
+        uField: { value: 1 }, uShip: { value: new Float32Array(4) }, uLook: { value: new Float32Array([8, 0.7, 2.4, 2]) }, uHole0: { value: holes[0] }, uHole1: { value: holes[1] }, uHole2: { value: holes[2] }, uHole3: { value: holes[3] },
       };
     },
     frame(program) {
@@ -117,6 +113,7 @@ export function createLayer() {
       u.uMeshN.value[0] = warp.cols; u.uMeshN.value[1] = warp.rows;
       u.uField.value = field;
       u.uShip.value.set(frameData.ship || [0, 0, 0, 0]);
+      u.uLook.value.set(frameData.look || [0, 0, 1, 1]);
       holes.forEach((h, i) => { const v = (frameData.holes || [])[i]; if (v) h.set(v); else h.fill(0); });
     },
   };
@@ -126,6 +123,7 @@ export function createLayer() {
 export function fieldOptions(page, { cellPx, coarse, allowSoftware, layer, heart }) {
   return Object.assign({}, page, {
     layer, cellPx,
+    curvature: 0,          // flat glass: on a curve the dots at the edges stretch into lines
     // the heart forms in the field and lifts off the glass, as on the home page
     logoLift: heart, logoOrigin: 'target', logoResolve: false, gridLock: '',
     // the field is already up when the heart forms (it arrived with the dive), and the glass keeps the page's curve

@@ -37,6 +37,7 @@ export function createDots(cols, rows, oy) {
   const W = cols * 5, H = rows * 5;
   const data = new Uint8Array(W * H * 4);
   const quiet = new Uint8Array(W * H);      // dots that cast no glow
+  const ink = new Uint8Array(W * H);        // outline dots (so an outline is not outlined again)
   const glyphs = new Uint8Array(W * H * 4);  // text: drawn in the glyph area of each cell, like the field's own characters
   const cells = new Uint8Array(cols * rows * 4);
   const keep = new Float32Array(cols * rows);
@@ -61,7 +62,7 @@ export function createDots(cols, rows, oy) {
 
   const api = {
     cols, rows, W, H, oy, data, glyphs, cells, plot, put,
-    clear() { data.fill(0); glyphs.fill(0); quiet.fill(0); keep.fill(1); },
+    clear() { data.fill(0); glyphs.fill(0); quiet.fill(0); ink.fill(0); keep.fill(1); },
     line(x0, y0, x1, y1, c, a) {
       const n = Math.max(1, Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))));
       for (let i = 0; i <= n; i++) plot(x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, c, a);
@@ -95,6 +96,38 @@ export function createDots(cols, rows, oy) {
       HEART.forEach((row, j) => [...row].forEach((ch, i) => {
         if (ch !== '.') put(left + i, top + j, ch === 'r' ? pal.raspberry : ch === 't' ? pal.teal : pal.coral, a, 1);
       }));
+    },
+    /** the heart, turned to face angle (its point is straight down at PI / 2), one heart pixel = scale dots */
+    heartAt(x, y, angle, scale, pal, sat, a = 1) {
+      const turn = angle - Math.PI / 2, cs = Math.cos(turn), sn = Math.sin(turn), half = Math.ceil(5.5 * scale);
+      const cols = { r: sat(pal.raspberry), t: sat(pal.teal), c: sat(pal.coral) };
+      const cx = Math.round(x), cy = Math.round(y);
+      for (let py = -half; py <= half; py++) for (let px = -half; px <= half; px++) {
+        const vx = cx + px - x, vy = cy + py - y;
+        const i = Math.round((vx * cs + vy * sn) / scale + 4), j = Math.round((-vx * sn + vy * cs) / scale + 3);
+        if (i < 0 || i > 8 || j < 0 || j > 6) continue;
+        const ch = HEART[j][i];
+        if (ch !== '.') plot(cx + px, cy + py, cols[ch], a);
+      }
+    },
+    /** a one-dot outline in colour c round whatever is lit inside the box (world dots), where nothing is lit yet */
+    outline(x0, y0, x1, y1, c, a) {
+      const X0 = Math.max(1, Math.floor(x0)), X1 = Math.min(W - 2, Math.ceil(x1)), Y0 = Math.max(1, Math.floor(y0 + oy)), Y1 = Math.min(H - 2, Math.ceil(y1 + oy));
+      const lit = (x, y) => data[(y * W + x) * 4 + 3] > 0 && !ink[y * W + x];
+      const todo = [];
+      for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+        if (data[(y * W + x) * 4 + 3] > 0) continue;
+        if (lit(x - 1, y) || lit(x + 1, y) || lit(x, y - 1) || lit(x, y + 1)) todo.push(x, y);
+      }
+      for (let k = 0; k < todo.length; k += 2) { put(todo[k], todo[k + 1], c, a, 1); ink[todo[k + 1] * W + todo[k]] = 1; }
+    },
+    /** snap every lit dot to a console palette: fn(r, g, b) returns the nearest [r, g, b] */
+    recolour(fn) {
+      for (const buf of [data, glyphs]) for (let i = 0; i < buf.length; i += 4) {
+        if (!buf[i + 3]) continue;
+        const c = fn(buf[i], buf[i + 1], buf[i + 2]);
+        buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2];
+      }
     },
     /** terminal text: one character per cell, on a cleared cell; col/row are cells */
     text(str, col, row, c, a = 1) {
